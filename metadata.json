@@ -1,0 +1,6 @@
+{
+  "name": "Gestion des Décharges",
+  "description": "Application administrative de gestion des opérations de remise d'articles, suivi des stocks et génération automatique des décharges PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

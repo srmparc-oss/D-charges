@@ -1,0 +1,681 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil du compte propriétaire unique de l'application.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Identifiant Firebase Auth du propriétaire."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 150,
+          "description": "Adresse e-mail vérifiée du propriétaire."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Nom affiché du propriétaire."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Date de dernière connexion."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Date de création du profil."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Date de dernière mise à jour."
+        }
+      },
+      "required": ["ownerUid", "email", "displayName", "lastLoginAt", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Paramètres généraux de la société, du modèle de décharge et des champs personnalisés des bénéficiaires.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "logoUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "logoStoragePath": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "direction": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "city": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "receiptFooterInfo": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "defaultDelivererName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "receiptTemplate": {
+          "type": "string",
+          "enum": ["standard", "administratif", "compact"]
+        },
+        "receiptNumberFormat": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 60
+        },
+        "beneficiaryCustomFields": {
+          "type": "array",
+          "description": "Champs personnalisés configurés pour les bénéficiaires (maximum 20)."
+        },
+        "nextOperationSeq": {
+          "type": "integer"
+        },
+        "nextTransactionSeq": {
+          "type": "integer"
+        },
+        "nextReceiptSeq": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "companyName",
+        "logoUrl",
+        "logoStoragePath",
+        "direction",
+        "address",
+        "city",
+        "receiptFooterInfo",
+        "defaultDelivererName",
+        "receiptTemplate",
+        "receiptNumberFormat",
+        "beneficiaryCustomFields",
+        "nextOperationSeq",
+        "nextTransactionSeq",
+        "nextReceiptSeq",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Operation": {
+      "title": "Operation",
+      "description": "Opération de distribution d'articles aux collaborateurs.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "expectedEndDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "observations": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "closed"]
+        },
+        "customFields": {
+          "type": "array",
+          "description": "Colonnes dynamiques configurées pour les articles de l'opération (maximum 25)."
+        },
+        "itemCount": {
+          "type": "integer"
+        },
+        "totalInitialQty": {
+          "type": "number"
+        },
+        "totalDistributedQty": {
+          "type": "number"
+        },
+        "totalRemainingQty": {
+          "type": "number"
+        },
+        "transactionCount": {
+          "type": "integer"
+        },
+        "closedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reopenedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reopenJustification": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "code",
+        "title",
+        "description",
+        "startDate",
+        "expectedEndDate",
+        "observations",
+        "status",
+        "customFields",
+        "itemCount",
+        "totalInitialQty",
+        "totalDistributedQty",
+        "totalRemainingQty",
+        "transactionCount",
+        "reopenJustification",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OperationItem": {
+      "title": "OperationItem",
+      "description": "Article rattaché à une opération avec suivi des quantités initiale, distribuée et restante.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "operationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "rowIndex": {
+          "type": "integer"
+        },
+        "designation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "observation": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "values": {
+          "type": "object"
+        },
+        "initialQty": {
+          "type": "number"
+        },
+        "distributedQty": {
+          "type": "number"
+        },
+        "remainingQty": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "operationId",
+        "rowIndex",
+        "designation",
+        "reference",
+        "observation",
+        "values",
+        "initialQty",
+        "distributedQty",
+        "remainingQty",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Beneficiary": {
+      "title": "Beneficiary",
+      "description": "Collaborateur bénéficiaire pouvant recevoir des articles.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "matricule": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "direction": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "service": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "customValues": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "fullName",
+        "matricule",
+        "role",
+        "direction",
+        "department",
+        "service",
+        "phone",
+        "customValues",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Transaction de remise d'articles à un bénéficiaire générant une décharge unique.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "transactionNumber": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "operationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "operationCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "operationTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "beneficiaryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "beneficiaryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "beneficiaryMatricule": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "beneficiaryRole": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "beneficiaryDirection": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "beneficiaryDepartment": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "delivererName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "handoverDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["validated", "modified", "cancelled"]
+        },
+        "totalItemsCount": {
+          "type": "integer"
+        },
+        "totalQuantity": {
+          "type": "number"
+        },
+        "customFieldsSnapshot": {
+          "type": "array"
+        },
+        "cancellationReason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "cancelledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "transactionNumber",
+        "receiptNumber",
+        "operationId",
+        "operationCode",
+        "operationTitle",
+        "beneficiaryId",
+        "beneficiaryName",
+        "beneficiaryMatricule",
+        "beneficiaryRole",
+        "beneficiaryDirection",
+        "beneficiaryDepartment",
+        "delivererName",
+        "location",
+        "handoverDate",
+        "status",
+        "totalItemsCount",
+        "totalQuantity",
+        "customFieldsSnapshot",
+        "cancellationReason",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TransactionItem": {
+      "title": "TransactionItem",
+      "description": "Article remis dans le cadre d'une transaction.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "transactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "operationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "operationItemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "designation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "reference": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "observation": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "values": {
+          "type": "object"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "transactionId",
+        "operationId",
+        "operationItemId",
+        "designation",
+        "reference",
+        "observation",
+        "values",
+        "quantity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Journal de traçabilité immuable des créations, modifications, annulations et clôtures.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "entityType": {
+          "type": "string",
+          "enum": ["operation", "transaction", "beneficiary", "settings", "auth"]
+        },
+        "entityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "justification": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "actorEmail": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "details": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "entityType",
+        "entityId",
+        "action",
+        "summary",
+        "justification",
+        "actorEmail",
+        "details",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil privé du propriétaire unique."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Paramètres généraux de la société et séquences de numérotation."
+    },
+    "/operations/{operationId}": {
+      "schema": { "$ref": "#/entities/Operation" },
+      "description": "Opérations de distribution (actives ou clôturées)."
+    },
+    "/operations/{operationId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OperationItem" },
+      "description": "Articles et niveaux de stock d'une opération."
+    },
+    "/beneficiaries/{beneficiaryId}": {
+      "schema": { "$ref": "#/entities/Beneficiary" },
+      "description": "Référentiel des collaborateurs bénéficiaires."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Transactions de remise d'articles et décharges générées."
+    },
+    "/transactions/{transactionId}/items/{txItemId}": {
+      "schema": { "$ref": "#/entities/TransactionItem" },
+      "description": "Lignes d'articles remises dans une transaction."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Journal d'audit et de traçabilité (ajout uniquement)."
+    }
+  }
+}

@@ -1,0 +1,483 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Security Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwnerAccount() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'srm.parc@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['ownerUid', 'email', 'displayName', 'lastLoginAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'email', 'displayName', 'lastLoginAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isStringBounded(data.email, 3, 150)
+        && data.email == request.auth.token.email
+        && isStringBounded(data.displayName, 1, 120)
+        && data.lastLoginAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'companyName', 'logoUrl', 'logoStoragePath', 'direction',
+          'address', 'city', 'receiptFooterInfo', 'defaultDelivererName',
+          'receiptTemplate', 'receiptNumberFormat', 'beneficiaryCustomFields',
+          'nextOperationSeq', 'nextTransactionSeq', 'nextReceiptSeq', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'companyName', 'logoUrl', 'logoStoragePath', 'direction',
+          'address', 'city', 'receiptFooterInfo', 'defaultDelivererName',
+          'receiptTemplate', 'receiptNumberFormat', 'beneficiaryCustomFields',
+          'nextOperationSeq', 'nextTransactionSeq', 'nextReceiptSeq', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isStringBounded(data.companyName, 1, 150)
+        && isStringBounded(data.logoUrl, 0, 2048)
+        && isStringBounded(data.logoStoragePath, 0, 300)
+        && isStringBounded(data.direction, 0, 150)
+        && isStringBounded(data.address, 0, 300)
+        && isStringBounded(data.city, 0, 100)
+        && isStringBounded(data.receiptFooterInfo, 0, 500)
+        && isStringBounded(data.defaultDelivererName, 0, 150)
+        && data.receiptTemplate in ['standard', 'administratif', 'compact']
+        && isStringBounded(data.receiptNumberFormat, 3, 60)
+        && data.beneficiaryCustomFields is list
+        && data.beneficiaryCustomFields.size() <= 20
+        && (data.beneficiaryCustomFields.size() == 0 || data.beneficiaryCustomFields[0] is map)
+        && data.nextOperationSeq is int && data.nextOperationSeq >= 1
+        && data.nextTransactionSeq is int && data.nextTransactionSeq >= 1
+        && data.nextReceiptSeq is int && data.nextReceiptSeq >= 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOperation(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'code', 'title', 'description', 'startDate', 'expectedEndDate',
+          'observations', 'status', 'customFields', 'itemCount', 'totalInitialQty',
+          'totalDistributedQty', 'totalRemainingQty', 'transactionCount',
+          'reopenJustification', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'code', 'title', 'description', 'startDate', 'expectedEndDate',
+          'observations', 'status', 'customFields', 'itemCount', 'totalInitialQty',
+          'totalDistributedQty', 'totalRemainingQty', 'transactionCount',
+          'closedAt', 'reopenedAt', 'reopenJustification', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.code)
+        && data.code.size() >= 2 && data.code.size() <= 60
+        && isStringBounded(data.title, 1, 200)
+        && isStringBounded(data.description, 0, 2000)
+        && isStringBounded(data.startDate, 10, 10)
+        && data.startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && isStringBounded(data.expectedEndDate, 0, 10)
+        && isStringBounded(data.observations, 0, 2000)
+        && data.status in ['active', 'closed']
+        && data.customFields is list
+        && data.customFields.size() >= 1 && data.customFields.size() <= 25
+        && data.customFields[0] is map
+        && data.itemCount is int && data.itemCount >= 0
+        && data.totalInitialQty is number && data.totalInitialQty >= 0
+        && data.totalDistributedQty is number && data.totalDistributedQty >= 0
+        && data.totalRemainingQty is number && data.totalRemainingQty >= 0
+        && data.totalDistributedQty + data.totalRemainingQty == data.totalInitialQty
+        && data.transactionCount is int && data.transactionCount >= 0
+        && (!('closedAt' in data) || data.closedAt == null || data.closedAt is timestamp)
+        && (!('reopenedAt' in data) || data.reopenedAt == null || data.reopenedAt is timestamp)
+        && isStringBounded(data.reopenJustification, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOperationItem(data, operationId) {
+      return data.keys().hasAll([
+          'ownerUid', 'operationId', 'rowIndex', 'designation', 'reference',
+          'observation', 'values', 'initialQty', 'distributedQty', 'remainingQty',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'operationId', 'rowIndex', 'designation', 'reference',
+          'observation', 'values', 'initialQty', 'distributedQty', 'remainingQty',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.operationId)
+        && data.operationId == operationId
+        && data.rowIndex is int && data.rowIndex >= 0
+        && isStringBounded(data.designation, 1, 300)
+        && isStringBounded(data.reference, 0, 150)
+        && isStringBounded(data.observation, 0, 1000)
+        && data['values'] is map
+        && data['values'].keys().size() <= 30
+        && data.initialQty is number && data.initialQty > 0
+        && data.distributedQty is number && data.distributedQty >= 0
+        && data.remainingQty is number && data.remainingQty >= 0
+        && data.distributedQty <= data.initialQty
+        && data.distributedQty + data.remainingQty == data.initialQty
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBeneficiary(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'fullName', 'matricule', 'role', 'direction',
+          'department', 'service', 'phone', 'customValues', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'fullName', 'matricule', 'role', 'direction',
+          'department', 'service', 'phone', 'customValues', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isStringBounded(data.fullName, 1, 150)
+        && isStringBounded(data.matricule, 1, 60)
+        && isStringBounded(data.role, 0, 120)
+        && isStringBounded(data.direction, 0, 120)
+        && isStringBounded(data.department, 0, 120)
+        && isStringBounded(data['service'], 0, 120)
+        && isStringBounded(data.phone, 0, 40)
+        && data.customValues is map
+        && data.customValues.keys().size() <= 25
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'transactionNumber', 'receiptNumber', 'operationId',
+          'operationCode', 'operationTitle', 'beneficiaryId', 'beneficiaryName',
+          'beneficiaryMatricule', 'beneficiaryRole', 'beneficiaryDirection',
+          'beneficiaryDepartment', 'delivererName', 'location', 'handoverDate',
+          'status', 'totalItemsCount', 'totalQuantity', 'customFieldsSnapshot',
+          'cancellationReason', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'transactionNumber', 'receiptNumber', 'operationId',
+          'operationCode', 'operationTitle', 'beneficiaryId', 'beneficiaryName',
+          'beneficiaryMatricule', 'beneficiaryRole', 'beneficiaryDirection',
+          'beneficiaryDepartment', 'delivererName', 'location', 'handoverDate',
+          'status', 'totalItemsCount', 'totalQuantity', 'customFieldsSnapshot',
+          'cancellationReason', 'cancelledAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.transactionNumber)
+        && data.transactionNumber.size() >= 2 && data.transactionNumber.size() <= 60
+        && isStringBounded(data.receiptNumber, 2, 60)
+        && isValidId(data.operationId)
+        && isStringBounded(data.operationCode, 1, 60)
+        && isStringBounded(data.operationTitle, 1, 200)
+        && isValidId(data.beneficiaryId)
+        && isStringBounded(data.beneficiaryName, 1, 150)
+        && isStringBounded(data.beneficiaryMatricule, 1, 60)
+        && isStringBounded(data.beneficiaryRole, 0, 120)
+        && isStringBounded(data.beneficiaryDirection, 0, 120)
+        && isStringBounded(data.beneficiaryDepartment, 0, 120)
+        && isStringBounded(data.delivererName, 1, 150)
+        && isStringBounded(data.location, 0, 150)
+        && isStringBounded(data.handoverDate, 10, 10)
+        && data.handoverDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.status in ['validated', 'modified', 'cancelled']
+        && data.totalItemsCount is int && data.totalItemsCount >= 0
+        && data.totalQuantity is number && data.totalQuantity >= 0
+        && data.customFieldsSnapshot is list
+        && data.customFieldsSnapshot.size() <= 25
+        && (data.customFieldsSnapshot.size() == 0 || data.customFieldsSnapshot[0] is map)
+        && isStringBounded(data.cancellationReason, 0, 500)
+        && (!('cancelledAt' in data) || data.cancelledAt == null || data.cancelledAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransactionItem(data, transactionId) {
+      return data.keys().hasAll([
+          'ownerUid', 'transactionId', 'operationId', 'operationItemId',
+          'designation', 'reference', 'observation', 'values', 'quantity',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'transactionId', 'operationId', 'operationItemId',
+          'designation', 'reference', 'observation', 'values', 'quantity',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && isValidId(data.transactionId)
+        && data.transactionId == transactionId
+        && isValidId(data.operationId)
+        && isValidId(data.operationItemId)
+        && isStringBounded(data.designation, 1, 300)
+        && isStringBounded(data.reference, 0, 150)
+        && isStringBounded(data.observation, 0, 1000)
+        && data['values'] is map
+        && data['values'].keys().size() <= 30
+        && data.quantity is number && data.quantity >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'entityType', 'entityId', 'action', 'summary',
+          'justification', 'actorEmail', 'details', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'entityType', 'entityId', 'action', 'summary',
+          'justification', 'actorEmail', 'details', 'createdAt'
+        ])
+        && isValidId(data.ownerUid)
+        && data.ownerUid == request.auth.uid
+        && data.entityType in ['operation', 'transaction', 'beneficiary', 'settings', 'auth']
+        && isStringBounded(data.entityId, 1, 128)
+        && isStringBounded(data.action, 1, 80)
+        && isStringBounded(data.summary, 1, 500)
+        && isStringBounded(data.justification, 0, 1000)
+        && isStringBounded(data.actorEmail, 0, 150)
+        && data.details is map
+        && data.details.keys().size() <= 20
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isOwnerAccount() && isValidId(userId) && userId == request.auth.uid;
+      allow list: if false;
+      allow create: if isOwnerAccount() && isValidId(userId) && userId == request.auth.uid
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerAccount() && isValidId(userId) && userId == request.auth.uid
+        && isValidUserProfile(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastLoginAt', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isOwnerAccount() && isValidId(settingId) && settingId == 'general';
+      allow list: if false;
+      allow create: if isOwnerAccount() && isValidId(settingId) && settingId == 'general'
+        && isValidAppSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerAccount() && isValidId(settingId) && settingId == 'general'
+        && isValidAppSettings(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'companyName', 'logoUrl', 'logoStoragePath', 'direction', 'address', 'city',
+            'receiptFooterInfo', 'defaultDelivererName', 'receiptTemplate', 'receiptNumberFormat',
+            'beneficiaryCustomFields', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['nextOperationSeq', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['nextTransactionSeq', 'nextReceiptSeq', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    match /operations/{operationId} {
+      allow get: if isOwnerAccount() && isValidId(operationId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwnerAccount() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwnerAccount() && isValidId(operationId)
+        && isValidOperation(incoming())
+        && incoming().status == 'active'
+        && incoming().totalDistributedQty == 0
+        && incoming().transactionCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerAccount() && isValidId(operationId)
+        && isValidOperation(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().status == 'active'
+            && (incoming().status == 'active' || (incoming().status == 'closed' && incoming().totalRemainingQty == 0))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalDistributedQty', 'totalRemainingQty', 'transactionCount', 'status', 'closedAt', 'updatedAt'
+            ]))
+          ||
+          (existing().status == 'closed'
+            && incoming().status == 'active'
+            && incoming().reopenJustification.size() >= 5
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'closedAt', 'reopenedAt', 'reopenJustification', 'updatedAt'
+            ]))
+          ||
+          (existing().status == 'closed'
+            && incoming().status == 'active'
+            && incoming().totalRemainingQty > 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalDistributedQty', 'totalRemainingQty', 'transactionCount', 'status', 'closedAt', 'reopenedAt', 'reopenJustification', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+
+      match /items/{itemId} {
+        allow get: if isOwnerAccount() && isValidId(operationId) && isValidId(itemId)
+          && existing().ownerUid == request.auth.uid
+          && get(/databases/$(database)/documents/operations/$(operationId)).data.ownerUid == request.auth.uid;
+        allow list: if isOwnerAccount() && isValidId(operationId)
+          && existing().ownerUid == request.auth.uid
+          && get(/databases/$(database)/documents/operations/$(operationId)).data.ownerUid == request.auth.uid;
+        allow create: if isOwnerAccount() && isValidId(operationId) && isValidId(itemId)
+          && isValidOperationItem(incoming(), operationId)
+          && incoming().distributedQty == 0
+          && incoming().remainingQty == incoming().initialQty
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/operations/$(operationId));
+        allow update: if isOwnerAccount() && isValidId(operationId) && isValidId(itemId)
+          && isValidOperationItem(incoming(), operationId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().operationId == existing().operationId
+          && incoming().initialQty == existing().initialQty
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['distributedQty', 'remainingQty', 'updatedAt'])
+          && get(/databases/$(database)/documents/operations/$(operationId)).data.ownerUid == request.auth.uid;
+        allow delete: if false;
+      }
+    }
+
+    match /beneficiaries/{beneficiaryId} {
+      allow get: if isOwnerAccount() && isValidId(beneficiaryId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwnerAccount() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwnerAccount() && isValidId(beneficiaryId)
+        && isValidBeneficiary(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwnerAccount() && isValidId(beneficiaryId)
+        && isValidBeneficiary(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'matricule', 'role', 'direction', 'department', 'service', 'phone', 'customValues', 'updatedAt'
+        ]);
+      allow delete: if isOwnerAccount() && isValidId(beneficiaryId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isOwnerAccount() && isValidId(transactionId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwnerAccount() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwnerAccount() && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && incoming().status == 'validated'
+        && incoming().totalItemsCount >= 1
+        && incoming().totalQuantity > 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && get(/databases/$(database)/documents/operations/$(incoming().operationId)).data.ownerUid == request.auth.uid
+        && get(/databases/$(database)/documents/beneficiaries/$(incoming().beneficiaryId)).data.ownerUid == request.auth.uid;
+      allow update: if isOwnerAccount() && isValidId(transactionId)
+        && existing().status != 'cancelled'
+        && isValidTransaction(incoming())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().transactionNumber == existing().transactionNumber
+        && incoming().receiptNumber == existing().receiptNumber
+        && incoming().operationId == existing().operationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().status == 'modified'
+            && incoming().totalItemsCount >= 1
+            && incoming().totalQuantity > 0
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'totalItemsCount', 'totalQuantity', 'delivererName', 'location', 'handoverDate', 'updatedAt'
+            ]))
+          ||
+          (incoming().status == 'cancelled'
+            && incoming().cancellationReason.size() >= 3
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'cancellationReason', 'cancelledAt', 'updatedAt'
+            ]))
+        );
+      allow delete: if false;
+
+      match /items/{txItemId} {
+        allow get: if isOwnerAccount() && isValidId(transactionId) && isValidId(txItemId)
+          && existing().ownerUid == request.auth.uid
+          && get(/databases/$(database)/documents/transactions/$(transactionId)).data.ownerUid == request.auth.uid;
+        allow list: if isOwnerAccount() && isValidId(transactionId)
+          && existing().ownerUid == request.auth.uid
+          && get(/databases/$(database)/documents/transactions/$(transactionId)).data.ownerUid == request.auth.uid;
+        allow create: if isOwnerAccount() && isValidId(transactionId) && isValidId(txItemId)
+          && isValidTransactionItem(incoming(), transactionId)
+          && incoming().quantity > 0
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/transactions/$(transactionId));
+        allow update: if isOwnerAccount() && isValidId(transactionId) && isValidId(txItemId)
+          && isValidTransactionItem(incoming(), transactionId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().transactionId == existing().transactionId
+          && incoming().operationId == existing().operationId
+          && incoming().operationItemId == existing().operationItemId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt'])
+          && get(/databases/$(database)/documents/transactions/$(transactionId)).data.ownerUid == request.auth.uid
+          && get(/databases/$(database)/documents/transactions/$(transactionId)).data.status != 'cancelled';
+        allow delete: if false;
+      }
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isOwnerAccount() && isValidId(logId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwnerAccount() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwnerAccount() && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}
