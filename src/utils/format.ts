@@ -1,5 +1,8 @@
 import { Timestamp } from 'firebase/firestore';
 
+export const DEFAULT_COMPANY_LOGO = '/assets/aistudio/logo_srm_fm_40f56619.png';
+export const DEFAULT_COMPANY_NAME = 'Société Régionale Multiservices Fès - Meknès SA';
+
 export function clampStr(val: unknown, maxLen: number): string {
   if (val === null || val === undefined) return '';
   return String(val).trim().slice(0, maxLen);

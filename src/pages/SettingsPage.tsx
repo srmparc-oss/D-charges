@@ -36,7 +36,7 @@ import {
   Beneficiary,
   BeneficiaryCustomField,
 } from '../types/models';
-import { formatDateTimeFR, generateId, paginate } from '../utils/format';
+import { DEFAULT_COMPANY_LOGO, formatDateTimeFR, generateId, paginate } from '../utils/format';
 
 interface SettingsPageProps {
   uid: string;
@@ -862,14 +862,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 Logo de la société
               </label>
               <div className="flex items-center gap-3">
-                {logoUrl && (
-                  <img
-                    src={logoUrl}
-                    alt="Aperçu logo"
-                    referrerPolicy="no-referrer"
-                    className="h-12 w-16 object-contain border border-slate-200 rounded p-1 bg-white shrink-0"
-                  />
-                )}
+                <img
+                  src={logoUrl || DEFAULT_COMPANY_LOGO}
+                  alt="Aperçu logo"
+                  referrerPolicy="no-referrer"
+                  className="h-14 w-auto max-w-[100px] object-contain border border-slate-200 rounded p-1 bg-white shrink-0"
+                />
                 <button
                   type="button"
                   onClick={() => logoInputRef.current?.click()}

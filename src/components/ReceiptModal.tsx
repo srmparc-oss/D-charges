@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Download, Printer, X } from 'lucide-react';
 import { AppSettings, OperationField, Transaction, TransactionItem } from '../types/models';
 import { generateReceiptPDF } from '../services/pdfService';
-import { formatDateFR } from '../utils/format';
+import { DEFAULT_COMPANY_LOGO, DEFAULT_COMPANY_NAME, formatDateFR } from '../utils/format';
 
 interface ReceiptModalProps {
   transaction: Transaction;
@@ -101,26 +101,40 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             id="printable-receipt-area"
             className="bg-white border border-slate-200 mx-auto max-w-[210mm] p-8 sm:p-10 text-slate-900"
           >
-            {/* Top corporate bar */}
-            <div className="h-1 bg-[#0F1E36] mb-5" />
-
             {/* Header */}
-            <div className="flex items-start justify-between gap-6 pb-5 border-b border-slate-200">
-              <div className="flex items-start gap-4">
-                {settings.logoUrl && (
-                  <img
-                    src={settings.logoUrl}
-                    alt={settings.companyName}
-                    referrerPolicy="no-referrer"
-                    className="h-14 w-20 object-contain"
-                  />
-                )}
-                <div>
-                  <h3 className="text-base font-bold text-[#0F1E36]">
-                    {settings.companyName || 'Ma Société'}
+            <div className="flex items-center justify-between gap-6 pb-5 border-b border-slate-200">
+              <div className="flex items-center gap-4 min-w-0">
+                <img
+                  src={settings.logoUrl || DEFAULT_COMPANY_LOGO}
+                  alt={
+                    settings.companyName && settings.companyName !== 'Ma Société'
+                      ? settings.companyName
+                      : DEFAULT_COMPANY_NAME
+                  }
+                  referrerPolicy="no-referrer"
+                  className="h-24 w-auto max-w-[140px] object-contain shrink-0"
+                />
+                <div className="text-center">
+                  <h3 className="text-sm sm:text-base font-bold text-[#0F1E36] leading-snug text-center">
+                    {(() => {
+                      const rawName =
+                        settings.companyName && settings.companyName !== 'Ma Société'
+                          ? settings.companyName
+                          : DEFAULT_COMPANY_NAME;
+                      const match = /^(.*?)\s+(Fès\s*-\s*Meknès\s+SA)$/i.exec(rawName);
+                      if (match) {
+                        return (
+                          <>
+                            <span className="block">{match[1]}</span>
+                            <span className="block whitespace-nowrap">{match[2]}</span>
+                          </>
+                        );
+                      }
+                      return rawName;
+                    })()}
                   </h3>
                   {(transaction.beneficiaryDirection || settings.direction) && (
-                    <p className="text-xs text-slate-600 mt-0.5">
+                    <p className="text-sm font-bold text-[#0F1E36] mt-1">
                       {transaction.beneficiaryDirection || settings.direction}
                     </p>
                   )}

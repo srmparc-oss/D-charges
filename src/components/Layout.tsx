@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppSettings, PageKey } from '../types/models';
-import { formatDateFR } from '../utils/format';
+import { DEFAULT_COMPANY_LOGO, DEFAULT_COMPANY_NAME, formatDateFR } from '../utils/format';
 
 interface LayoutProps {
   activePage: PageKey;
@@ -46,25 +46,20 @@ export const Layout: React.FC<LayoutProps> = ({
   const [mobileOpen, setMobileOpen] = useState(false);
   const todayLabel = formatDateFR(new Date());
 
-  const renderLogo = () => {
-    if (settings?.logoUrl) {
-      return (
-        <img
-          src={settings.logoUrl}
-          alt={settings.companyName || 'Logo société'}
-          referrerPolicy="no-referrer"
-          className="h-9 w-9 object-contain rounded-md bg-white p-0.5 border border-slate-200 shrink-0"
-        />
-      );
-    }
-    return (
-      <div className="h-9 w-9 rounded-lg bg-[#0F1E36] text-white flex items-center justify-center shrink-0">
-        <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8">
-          <path d="M9 12h6M9 16h6M9 8h3M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
-        </svg>
-      </div>
-    );
-  };
+  const effectiveLogo = settings?.logoUrl || DEFAULT_COMPANY_LOGO;
+  const effectiveCompanyName =
+    settings?.companyName && settings.companyName !== 'Ma Société'
+      ? settings.companyName
+      : DEFAULT_COMPANY_NAME;
+
+  const renderLogo = () => (
+    <img
+      src={effectiveLogo}
+      alt={effectiveCompanyName}
+      referrerPolicy="no-referrer"
+      className="h-11 w-auto max-w-[110px] object-contain rounded-md bg-white px-1.5 py-0.5 border border-slate-200 shrink-0"
+    />
+  );
 
   const navContent = (
     <nav className="flex-1 px-3 py-4 space-y-1">
@@ -97,13 +92,23 @@ export const Layout: React.FC<LayoutProps> = ({
     <div className="min-h-screen flex bg-[#F5F7FA]">
       {/* Desktop Permanent Dark Blue Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-[#0F1E36] text-white border-r border-slate-800">
-        <div className="px-5 py-5 border-b border-white/10">
-          <p className="text-xs font-medium text-slate-400 truncate">
-            {settings?.companyName || 'Ma Société'}
-          </p>
-          <p className="text-sm font-bold tracking-tight text-white mt-0.5 truncate">
-            GESTION DES DÉCHARGES
-          </p>
+        <div className="px-5 py-4 border-b border-white/10 space-y-3">
+          <div className="bg-white rounded-lg p-2 flex items-center justify-center">
+            <img
+              src={effectiveLogo}
+              alt={effectiveCompanyName}
+              referrerPolicy="no-referrer"
+              className="h-20 w-auto max-w-full object-contain"
+            />
+          </div>
+          <div>
+            <p className="text-[11px] font-medium text-slate-300 truncate">
+              {effectiveCompanyName}
+            </p>
+            <p className="text-sm font-bold tracking-tight text-white mt-0.5 truncate">
+              GESTION DES DÉCHARGES
+            </p>
+          </div>
         </div>
         {navContent}
         <div className="px-5 py-4 border-t border-white/10 text-xs text-slate-400">
@@ -120,16 +125,26 @@ export const Layout: React.FC<LayoutProps> = ({
             onClick={() => setMobileOpen(false)}
           />
           <aside className="relative w-64 max-w-[80vw] bg-[#0F1E36] text-white flex flex-col z-10">
-            <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
-              <span className="text-sm font-bold tracking-tight">GESTION DES DÉCHARGES</span>
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                className="p-1 text-slate-300 hover:text-white"
-                aria-label="Fermer le menu"
-              >
-                <X className="w-5 h-5" />
-              </button>
+            <div className="px-5 py-4 border-b border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold tracking-tight">GESTION DES DÉCHARGES</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(false)}
+                  className="p-1 text-slate-300 hover:text-white"
+                  aria-label="Fermer le menu"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <div className="bg-white rounded-lg p-2 flex items-center justify-center">
+                <img
+                  src={effectiveLogo}
+                  alt={effectiveCompanyName}
+                  referrerPolicy="no-referrer"
+                  className="h-16 w-auto max-w-full object-contain"
+                />
+              </div>
             </div>
             {navContent}
           </aside>

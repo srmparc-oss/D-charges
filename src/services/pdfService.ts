@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { AppSettings, OperationField, Transaction, TransactionItem } from '../types/models';
-import { formatDateFR } from '../utils/format';
+import { DEFAULT_COMPANY_LOGO, DEFAULT_COMPANY_NAME, formatDateFR } from '../utils/format';
 
 async function loadImageAsDataUrl(url: string): Promise<string | null> {
   if (!url) return null;
@@ -39,58 +39,78 @@ export async function generateReceiptPDF(params: {
   const contentWidth = pageWidth - margin * 2;
   const isCompact = settings.receiptTemplate === 'compact';
 
-  // Header band
-  doc.setDrawColor(15, 30, 54);
-  doc.setFillColor(15, 30, 54);
-  doc.rect(margin, 12, contentWidth, 2, 'F');
-
-  let headerY = 18;
-  const logoData = await loadImageAsDataUrl(settings.logoUrl);
+  let headerY = 14;
+  const logoData = await loadImageAsDataUrl(settings.logoUrl || DEFAULT_COMPANY_LOGO);
+  const effectiveCompanyName =
+    settings.companyName && settings.companyName !== 'Ma Société'
+      ? settings.companyName
+      : DEFAULT_COMPANY_NAME;
   let textStartX = margin;
+  let logoBottomY = headerY + 20;
 
   if (logoData) {
     try {
-      doc.addImage(logoData, 'PNG', margin, headerY, 22, 16, undefined, 'FAST');
-      textStartX = margin + 27;
+      const props = doc.getImageProperties(logoData);
+      const maxW = 34;
+      const maxH = 24;
+      const ratio = Math.min(maxW / (props.width || maxW), maxH / (props.height || maxH));
+      const drawW = (props.width || maxW) * ratio;
+      const drawH = (props.height || maxH) * ratio;
+      doc.addImage(logoData, 'PNG', margin, headerY, drawW, drawH, undefined, 'FAST');
+      textStartX = margin + drawW + 4;
+      logoBottomY = headerY + drawH;
     } catch {
       textStartX = margin;
     }
   }
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.setTextColor(15, 30, 54);
-  doc.text(settings.companyName || 'Ma Société', textStartX, headerY + 5);
+  const rightMetaX = pageWidth - margin;
+  const centerBlockWidth = Math.max(55, rightMetaX - 52 - textStartX);
+  const textCenterX = textStartX + centerBlockWidth / 2;
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(15, 30, 54);
+  const nameMatch = /^(.*?)\s+(Fès\s*-\s*Meknès\s+SA)$/i.exec(effectiveCompanyName);
+  const nameLines = nameMatch
+    ? [nameMatch[1], nameMatch[2]]
+    : doc.splitTextToSize(effectiveCompanyName, centerBlockWidth);
+  doc.text(nameLines, textCenterX, headerY + 7, { align: 'center' });
+
   const directionLine = transaction.beneficiaryDirection || settings.direction || '';
+  let nextLineY = headerY + 7 + nameLines.length * 4.5 + 1;
   if (directionLine) {
-    doc.text(directionLine, textStartX, headerY + 10);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(15, 30, 54);
+    doc.text(directionLine, textCenterX, nextLineY, { align: 'center' });
+    nextLineY += 5;
   }
   if (settings.address) {
-    doc.text(settings.address, textStartX, headerY + 14.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(settings.address, textCenterX, nextLineY, { align: 'center' });
   }
 
   // Right side receipt meta
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
   doc.setTextColor(15, 30, 54);
-  doc.text(`N° Décharge : ${transaction.receiptNumber}`, pageWidth - margin, headerY + 5, {
+  doc.text(`N° Décharge : ${transaction.receiptNumber}`, rightMetaX, headerY + 6, {
     align: 'right',
   });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Réf. Opération : ${transaction.operationCode}`, pageWidth - margin, headerY + 10, {
+  doc.text(`Réf. Opération : ${transaction.operationCode}`, rightMetaX, headerY + 11, {
     align: 'right',
   });
-  doc.text(`Date de remise : ${formatDateFR(transaction.handoverDate)}`, pageWidth - margin, headerY + 14.5, {
+  doc.text(`Date de remise : ${formatDateFR(transaction.handoverDate)}`, rightMetaX, headerY + 15.5, {
     align: 'right',
   });
 
-  headerY += 23;
+  headerY = Math.max(logoBottomY + 4, nextLineY + 6);
 
   // Title box
   doc.setFillColor(241, 245, 249);

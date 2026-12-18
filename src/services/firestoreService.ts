@@ -31,6 +31,7 @@ import {
 } from '../types/models';
 import {
   clampStr,
+  DEFAULT_COMPANY_NAME,
   formatReceiptNumber,
   generateId,
   roundQty,
@@ -56,7 +57,7 @@ function stripUndefinedDeep<T>(value: T): T {
 
 export const DEFAULT_SETTINGS = (uid: string, displayName: string): Omit<AppSettings, 'createdAt' | 'updatedAt'> => ({
   ownerUid: uid,
-  companyName: 'Ma Société',
+  companyName: DEFAULT_COMPANY_NAME,
   logoUrl: '',
   logoStoragePath: '',
   direction: 'Direction des Moyens Généraux',

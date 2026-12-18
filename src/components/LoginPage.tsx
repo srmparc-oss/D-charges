@@ -6,8 +6,9 @@ import {
   signOut,
   User,
 } from 'firebase/auth';
-import { AlertCircle, CheckCircle2, KeyRound, Lock, LogOut, ShieldCheck } from 'lucide-react';
+import { AlertCircle, CheckCircle2, KeyRound, Lock, LogOut } from 'lucide-react';
 import { auth, googleProvider, OWNER_EMAIL } from '../lib/firebase';
+import { DEFAULT_COMPANY_LOGO, DEFAULT_COMPANY_NAME } from '../utils/format';
 
 interface LoginPageProps {
   unauthorizedUser: User | null;
@@ -112,9 +113,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({ unauthorizedUser }) => {
     <div className="min-h-screen bg-[#F5F7FA] flex flex-col justify-center items-center p-6">
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="bg-[#0F1E36] px-8 py-7 text-white">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center">
-              <ShieldCheck className="w-5 h-5 text-white" />
+          <div className="flex items-center gap-3.5 mb-3">
+            <div className="bg-white rounded-lg p-1.5 shrink-0">
+              <img
+                src={DEFAULT_COMPANY_LOGO}
+                alt={DEFAULT_COMPANY_NAME}
+                className="h-12 w-auto object-contain"
+              />
             </div>
             <div>
               <p className="text-xs text-slate-300 font-medium">Espace d’administration</p>
