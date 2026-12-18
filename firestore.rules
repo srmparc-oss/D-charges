@@ -357,8 +357,14 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'totalDistributedQty', 'totalRemainingQty', 'transactionCount', 'status', 'closedAt', 'reopenedAt', 'reopenJustification', 'updatedAt'
             ]))
+          ||
+          (existing().status == 'closed'
+            && incoming().status == 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'transactionCount', 'updatedAt'
+            ]))
         );
-      allow delete: if false;
+      allow delete: if isOwnerAccount() && isValidId(operationId) && existing().ownerUid == request.auth.uid;
 
       match /items/{itemId} {
         allow get: if isOwnerAccount() && isValidId(operationId) && isValidId(itemId)
@@ -383,7 +389,9 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['distributedQty', 'remainingQty', 'updatedAt'])
           && get(/databases/$(database)/documents/operations/$(operationId)).data.ownerUid == request.auth.uid;
-        allow delete: if false;
+        allow delete: if isOwnerAccount() && isValidId(operationId) && isValidId(itemId)
+          && existing().ownerUid == request.auth.uid
+          && get(/databases/$(database)/documents/operations/$(operationId)).data.ownerUid == request.auth.uid;
       }
     }
 
@@ -440,7 +448,7 @@ service cloud.firestore {
               'status', 'cancellationReason', 'cancelledAt', 'updatedAt'
             ]))
         );
-      allow delete: if false;
+      allow delete: if isOwnerAccount() && isValidId(transactionId) && existing().ownerUid == request.auth.uid;
 
       match /items/{txItemId} {
         allow get: if isOwnerAccount() && isValidId(transactionId) && isValidId(txItemId)
@@ -466,7 +474,9 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt'])
           && get(/databases/$(database)/documents/transactions/$(transactionId)).data.ownerUid == request.auth.uid
           && get(/databases/$(database)/documents/transactions/$(transactionId)).data.status != 'cancelled';
-        allow delete: if false;
+        allow delete: if isOwnerAccount() && isValidId(transactionId) && isValidId(txItemId)
+          && existing().ownerUid == request.auth.uid
+          && get(/databases/$(database)/documents/transactions/$(transactionId)).data.ownerUid == request.auth.uid;
       }
     }
 

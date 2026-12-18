@@ -922,6 +922,197 @@ export async function reopenOperationAtomic(params: {
   }
 }
 
+export async function deleteTransactionAtomic(params: {
+  uid: string;
+  actorEmail: string;
+  transaction: Transaction;
+}): Promise<void> {
+  const { uid, actorEmail, transaction } = params;
+  try {
+    const txItems = await getTransactionItems(uid, transaction.id);
+
+    await runTransaction(db, async (tx) => {
+      const txRef = doc(db, 'transactions', transaction.id);
+      const opRef = doc(db, 'operations', transaction.operationId);
+
+      const txSnap = await tx.get(txRef);
+      const opSnap = await tx.get(opRef);
+      if (!txSnap.exists()) {
+        throw new Error('Transaction introuvable.');
+      }
+      const liveTx = txSnap.data() as Omit<Transaction, 'id'>;
+      const liveOp = opSnap.exists() ? (opSnap.data() as Omit<Operation, 'id'>) : null;
+
+      let restoredQty = 0;
+      const itemUpdates: Array<{
+        ref: ReturnType<typeof doc>;
+        distributedQty: number;
+        remainingQty: number;
+      }> = [];
+
+      if (liveOp && liveTx.status !== 'cancelled') {
+        const opItemSnaps = await Promise.all(
+          txItems.map((item) =>
+            tx.get(doc(db, 'operations', transaction.operationId, 'items', item.operationItemId))
+          )
+        );
+        opItemSnaps.forEach((snap, idx) => {
+          if (!snap.exists()) return;
+          const opItem = snap.data() as Omit<OperationItem, 'id'>;
+          const qtyToRestore = roundQty(txItems[idx].quantity);
+          if (qtyToRestore <= 0) return;
+          const nextDistributed = Math.max(0, roundQty(opItem.distributedQty - qtyToRestore));
+          const nextRemaining = roundQty(opItem.initialQty - nextDistributed);
+          restoredQty = roundQty(restoredQty + qtyToRestore);
+          itemUpdates.push({
+            ref: snap.ref,
+            distributedQty: nextDistributed,
+            remainingQty: nextRemaining,
+          });
+        });
+      }
+
+      itemUpdates.forEach((u) => {
+        tx.update(u.ref, {
+          distributedQty: u.distributedQty,
+          remainingQty: u.remainingQty,
+          updatedAt: serverTimestamp(),
+        });
+      });
+
+      if (liveOp) {
+        const nextTxCount = Math.max(0, liveOp.transactionCount - 1);
+        if (liveTx.status !== 'cancelled' && restoredQty > 0) {
+          const nextOpDistributed = Math.max(0, roundQty(liveOp.totalDistributedQty - restoredQty));
+          const nextOpRemaining = roundQty(liveOp.totalInitialQty - nextOpDistributed);
+          const opPatch: Record<string, unknown> = {
+            totalDistributedQty: nextOpDistributed,
+            totalRemainingQty: nextOpRemaining,
+            transactionCount: nextTxCount,
+            status: nextOpRemaining <= 0 ? 'closed' : 'active',
+            updatedAt: serverTimestamp(),
+          };
+          if (liveOp.status === 'closed' && nextOpRemaining > 0) {
+            opPatch.closedAt = null;
+            opPatch.reopenedAt = serverTimestamp();
+            opPatch.reopenJustification = clampStr(
+              `Suppression de la transaction ${transaction.transactionNumber}`,
+              1000
+            );
+          }
+          tx.update(opRef, opPatch);
+        } else {
+          tx.update(opRef, {
+            transactionCount: nextTxCount,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      txItems.forEach((ti) => {
+        tx.delete(doc(db, 'transactions', transaction.id, 'items', ti.id));
+      });
+      tx.delete(txRef);
+
+      tx.set(doc(db, 'auditLogs', generateId('log')), {
+        ownerUid: uid,
+        entityType: 'transaction',
+        entityId: transaction.id,
+        action: 'DELETE_TRANSACTION',
+        summary: `Suppression définitive de la transaction ${transaction.transactionNumber} (${transaction.receiptNumber})${restoredQty > 0 ? ` — Stock rétabli (+${restoredQty})` : ''}`,
+        justification: '',
+        actorEmail: clampStr(actorEmail, 150),
+        details: {
+          transactionNumber: transaction.transactionNumber,
+          receiptNumber: transaction.receiptNumber,
+          operationCode: transaction.operationCode,
+          restoredQty,
+        },
+        createdAt: serverTimestamp(),
+      });
+    });
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Missing or insufficient permissions')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.DELETE, `transactions/${transaction.id}`);
+  }
+}
+
+export async function deleteOperationCascade(params: {
+  uid: string;
+  actorEmail: string;
+  operation: Operation;
+}): Promise<void> {
+  const { uid, actorEmail, operation } = params;
+  try {
+    const opItems = await getOperationItems(uid, operation.id);
+
+    const txSnap = await getDocs(
+      query(
+        collection(db, 'transactions'),
+        where('ownerUid', '==', uid),
+        limit(1000)
+      )
+    );
+    const linkedTxDocs = txSnap.docs.filter(
+      (d) => (d.data() as { operationId?: string }).operationId === operation.id
+    );
+
+    const txItemsList: Array<{ txId: string; itemId: string }> = [];
+    await Promise.all(
+      linkedTxDocs.map(async (d) => {
+        const items = await getTransactionItems(uid, d.id);
+        items.forEach((ti) => txItemsList.push({ txId: d.id, itemId: ti.id }));
+      })
+    );
+
+    const childRefs = [
+      ...txItemsList.map((entry) => doc(db, 'transactions', entry.txId, 'items', entry.itemId)),
+      ...opItems.map((item) => doc(db, 'operations', operation.id, 'items', item.id)),
+    ];
+
+    for (let i = 0; i < childRefs.length; i += 450) {
+      const batch = writeBatch(db);
+      childRefs.slice(i, i + 450).forEach((r) => batch.delete(r));
+      await batch.commit();
+    }
+
+    const parentRefs = [
+      ...linkedTxDocs.map((d) => d.ref),
+      doc(db, 'operations', operation.id),
+    ];
+
+    for (let i = 0; i < parentRefs.length; i += 450) {
+      const batch = writeBatch(db);
+      parentRefs.slice(i, i + 450).forEach((r) => batch.delete(r));
+      if (i + 450 >= parentRefs.length) {
+        batch.set(doc(db, 'auditLogs', generateId('log')), {
+          ownerUid: uid,
+          entityType: 'operation',
+          entityId: operation.id,
+          action: 'DELETE_OPERATION',
+          summary: `Suppression définitive de l'opération ${operation.code} (${operation.title})`,
+          justification: '',
+          actorEmail: clampStr(actorEmail, 150),
+          details: {
+            code: operation.code,
+            deletedItems: opItems.length,
+            deletedTransactions: linkedTxDocs.length,
+          },
+          createdAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Missing or insufficient permissions')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.DELETE, `operations/${operation.id}`);
+  }
+}
+
 export async function upsertBeneficiary(params: {
   uid: string;
   actorEmail: string;

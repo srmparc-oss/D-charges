@@ -9,11 +9,14 @@ import {
   Printer,
   RotateCcw,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { exportTransactionsToExcel } from '../services/excelService';
 import {
+  deleteOperationCascade,
+  deleteTransactionAtomic,
   getOperationItems,
   getTransactionItems,
   reopenOperationAtomic,
@@ -70,6 +73,11 @@ export const ArchivesPage: React.FC<ArchivesPageProps> = ({
   const [showReopenModal, setShowReopenModal] = useState(false);
   const [reopenJustification, setReopenJustification] = useState('');
   const [reopening, setReopening] = useState(false);
+
+  const [deleteTxTarget, setDeleteTxTarget] = useState<Transaction | null>(null);
+  const [deletingTx, setDeletingTx] = useState(false);
+  const [deleteOpTarget, setDeleteOpTarget] = useState<Operation | null>(null);
+  const [deletingOp, setDeletingOp] = useState(false);
 
   useEffect(() => {
     if (!selectedOp) {
@@ -163,6 +171,55 @@ export const ArchivesPage: React.FC<ArchivesPageProps> = ({
     }
   };
 
+  const handleConfirmDeleteTransaction = async () => {
+    if (!deleteTxTarget || !selectedOp || deletingTx) return;
+    setDeletingTx(true);
+    try {
+      const wasActiveTx = deleteTxTarget.status !== 'cancelled' && deleteTxTarget.totalQuantity > 0;
+      await deleteTransactionAtomic({
+        uid,
+        actorEmail,
+        transaction: deleteTxTarget,
+      });
+      setDeleteTxTarget(null);
+      if (wasActiveTx) {
+        setSelectedOpId(null);
+        onNotify(
+          'success',
+          'Transaction supprimée',
+          'Les quantités ont été rétablies en stock et l’opération a été replacée dans Historique.'
+        );
+      } else {
+        onNotify('success', 'Transaction annulée supprimée');
+      }
+    } catch (err) {
+      onNotify('error', 'Suppression impossible', err instanceof Error ? err.message : 'Erreur Firestore.');
+    } finally {
+      setDeletingTx(false);
+    }
+  };
+
+  const handleConfirmDeleteOperation = async () => {
+    if (!deleteOpTarget || deletingOp) return;
+    setDeletingOp(true);
+    try {
+      await deleteOperationCascade({
+        uid,
+        actorEmail,
+        operation: deleteOpTarget,
+      });
+      if (selectedOpId === deleteOpTarget.id) {
+        setSelectedOpId(null);
+      }
+      setDeleteOpTarget(null);
+      onNotify('success', 'Archive supprimée', 'L’opération clôturée et toutes ses données associées ont été supprimées.');
+    } catch (err) {
+      onNotify('error', 'Suppression impossible', err instanceof Error ? err.message : 'Erreur Firestore.');
+    } finally {
+      setDeletingOp(false);
+    }
+  };
+
   if (selectedOp) {
     return (
       <div className="space-y-6">
@@ -192,6 +249,14 @@ export const ArchivesPage: React.FC<ArchivesPageProps> = ({
             >
               <RotateCcw className="w-4 h-4" />
               <span>Réouvrir l’opération</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeleteOpTarget(selectedOp)}
+              className="inline-flex items-center gap-2 px-4 py-2 bg-red-50 border border-red-200 text-red-700 text-xs font-medium rounded-lg hover:bg-red-100 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Supprimer l’opération</span>
             </button>
           </div>
         </div>
@@ -370,6 +435,14 @@ export const ArchivesPage: React.FC<ArchivesPageProps> = ({
                         >
                           <Printer className="w-4 h-4" />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTxTarget(tx)}
+                          className="p-1.5 text-slate-600 hover:text-red-700 cursor-pointer"
+                          title="Supprimer définitivement la transaction"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -466,6 +539,89 @@ export const ArchivesPage: React.FC<ArchivesPageProps> = ({
             </div>
           </div>
         )}
+
+        {/* Delete Transaction Modal */}
+        {deleteTxTarget && (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+            <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h3 className="text-base font-bold text-red-800">
+                  Supprimer la transaction {deleteTxTarget.transactionNumber}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDeleteTxTarget(null)}
+                  className="text-slate-400 hover:text-slate-700 p-1"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Voulez-vous vraiment supprimer définitivement cette transaction ({deleteTxTarget.receiptNumber}) ?
+                {deleteTxTarget.status !== 'cancelled' && (
+                  <> Les quantités remises ({formatNumberFR(deleteTxTarget.totalQuantity)}) seront rétablies en stock et l’opération repassera en cours dans l’Historique.</>
+                )}
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTxTarget(null)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteTransaction}
+                  disabled={deletingTx}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {deletingTx ? 'Suppression...' : 'Supprimer définitivement'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Delete Operation Modal */}
+        {deleteOpTarget && (
+          <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+            <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h3 className="text-base font-bold text-red-800">
+                  Supprimer l’archive {deleteOpTarget.code}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setDeleteOpTarget(null)}
+                  className="text-slate-400 hover:text-slate-700 p-1"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Cette action est irréversible. L’opération clôturée <strong>{deleteOpTarget.title}</strong>, tous ses articles ainsi que toutes ses transactions et décharges associées seront supprimés définitivement.
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteOpTarget(null)}
+                  className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDeleteOperation}
+                  disabled={deletingOp}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800 disabled:opacity-60 cursor-pointer"
+                >
+                  {deletingOp ? 'Suppression...' : 'Supprimer définitivement'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -513,6 +669,7 @@ export const ArchivesPage: React.FC<ArchivesPageProps> = ({
                   <th className="py-3 px-4 font-semibold text-right">Qté initiale</th>
                   <th className="py-3 px-4 font-semibold text-right">Qté distribuée</th>
                   <th className="py-3 px-4 font-semibold text-right">Transactions</th>
+                  <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -537,10 +694,63 @@ export const ArchivesPage: React.FC<ArchivesPageProps> = ({
                       {formatNumberFR(op.totalDistributedQty)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono">{op.transactionCount}</td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteOpTarget(op);
+                        }}
+                        className="p-1.5 text-slate-400 hover:text-red-700 hover:bg-red-50 rounded cursor-pointer"
+                        title="Supprimer l’opération archivée"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Operation Modal (List view) */}
+      {deleteOpTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="text-base font-bold text-red-800">
+                Supprimer l’archive {deleteOpTarget.code}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeleteOpTarget(null)}
+                className="text-slate-400 hover:text-slate-700 p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Cette action est irréversible. L’opération clôturée <strong>{deleteOpTarget.title}</strong>, tous ses articles ainsi que toutes ses transactions et décharges associées seront supprimés définitivement.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteOpTarget(null)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteOperation}
+                disabled={deletingOp}
+                className="px-4 py-2 text-xs font-semibold text-white bg-red-700 rounded-lg hover:bg-red-800 disabled:opacity-60 cursor-pointer"
+              >
+                {deletingOp ? 'Suppression...' : 'Supprimer définitivement'}
+              </button>
+            </div>
           </div>
         </div>
       )}

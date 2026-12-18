@@ -58,6 +58,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     [operations]
   );
 
+
   // Step 1..4 state
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [selectedOpId, setSelectedOpId] = useState<string>('');
@@ -667,6 +668,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           </div>
         </section>
       )}
+
 
       {/* ÉTAPE 2 (RÉSUMÉ SI MODALE FERMÉE + MODALE DE SÉLECTION) */}
       {step === 2 && !showStep2Modal && (
@@ -1434,6 +1436,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           </div>
         </div>
       )}
+
     </div>
   );
 };
