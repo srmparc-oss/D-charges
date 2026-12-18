@@ -61,7 +61,7 @@ export const DEFAULT_SETTINGS = (uid: string, displayName: string): Omit<AppSett
   logoStoragePath: '',
   direction: 'Direction des Moyens Généraux',
   address: '',
-  city: 'Casablanca',
+  city: 'Taounate',
   receiptFooterInfo: 'Document officiel de remise d’articles — À conserver par les deux parties.',
   defaultDelivererName: clampStr(displayName || 'Gestionnaire', 150),
   receiptTemplate: 'administratif',

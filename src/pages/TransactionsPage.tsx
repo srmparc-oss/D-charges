@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Calendar,
   Check,
   CheckCircle2,
   FileCheck2,
@@ -97,8 +98,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   const qtyInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const [delivererName, setDelivererName] = useState('');
-  const [location, setLocation] = useState('');
+  const [location, setLocation] = useState('Taounate');
   const [handoverDate, setHandoverDate] = useState(todayISO());
+  const [handoverDateDisplay, setHandoverDateDisplay] = useState(() => formatDateFR(todayISO()));
+  const nativeDatePickerRef = useRef<HTMLInputElement | null>(null);
   const [submittingTx, setSubmittingTx] = useState(false);
 
   // Step 4: Generated Receipt
@@ -110,7 +113,11 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   useEffect(() => {
     if (settings) {
       setDelivererName((prev) => prev || settings.defaultDelivererName || 'Gestionnaire');
-      setLocation((prev) => prev || settings.city || '');
+      setLocation((prev) => {
+        if (prev && prev !== 'Taounate' && prev !== 'Casablanca') return prev;
+        if (!settings.city || settings.city === 'Casablanca') return 'Taounate';
+        return settings.city;
+      });
     }
   }, [settings]);
 
@@ -383,6 +390,45 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     [draftLines]
   );
 
+  const parseFrenchDateToISO = (val: string): string | null => {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(val.trim());
+    if (!m) return null;
+    const day = Number(m[1]);
+    const month = Number(m[2]);
+    const year = Number(m[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31 || year < 1900 || year > 2100) {
+      return null;
+    }
+    const d = new Date(year, month - 1, day);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+      return null;
+    }
+    return `${m[3]}-${m[2]}-${m[1]}`;
+  };
+
+  const isHandoverDateValid = useMemo(
+    () => parseFrenchDateToISO(handoverDateDisplay) !== null,
+    [handoverDateDisplay]
+  );
+
+  const handleHandoverDateTextChange = (raw: string) => {
+    const cleaned = raw.replace(/[^\d/]/g, '').slice(0, 10);
+    let formatted = cleaned;
+    if (!cleaned.includes('/') && cleaned.length > 2) {
+      const digits = cleaned.slice(0, 8);
+      if (digits.length <= 4) {
+        formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+      } else {
+        formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+      }
+    }
+    setHandoverDateDisplay(formatted);
+    const iso = parseFrenchDateToISO(formatted);
+    if (iso) {
+      setHandoverDate(iso);
+    }
+  };
+
   const handleSaveTransaction = async () => {
     if (submittingTx) return; // Prevent double click
     if (!confirmedOp || !confirmedBen) return;
@@ -392,6 +438,11 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     }
     if (!delivererName.trim()) {
       onNotify('error', 'Le nom du remettant est obligatoire.');
+      return;
+    }
+    const validIsoDate = parseFrenchDateToISO(handoverDateDisplay);
+    if (!validIsoDate) {
+      onNotify('error', 'Date invalide', 'Veuillez saisir une date valide au format JJ/MM/AAAA.');
       return;
     }
 
@@ -410,8 +461,8 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         operation: confirmedOp,
         beneficiary: confirmedBen,
         delivererName: delivererName.trim(),
-        location: location.trim(),
-        handoverDate,
+        location: location.trim() || 'Taounate',
+        handoverDate: validIsoDate,
         lines: linesPayload,
       });
 
@@ -447,7 +498,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     setEditingLineId(null);
     setCompletedTx(null);
     setShowStep2Modal(false);
-    setHandoverDate(todayISO());
+    const today = todayISO();
+    setHandoverDate(today);
+    setHandoverDateDisplay(formatDateFR(today));
+    setLocation(settings?.city && settings.city !== 'Casablanca' ? settings.city : 'Taounate');
   };
 
   return (
@@ -871,7 +925,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                   type="text"
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Ex. : Casablanca"
+                  placeholder="Ex. : Taounate"
                   className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
                 />
               </div>
@@ -879,12 +933,51 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                   Date de remise <span className="text-red-600">*</span>
                 </label>
-                <input
-                  type="date"
-                  value={handoverDate}
-                  onChange={(e) => setHandoverDate(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={handoverDateDisplay}
+                    onChange={(e) => handleHandoverDateTextChange(e.target.value)}
+                    placeholder="JJ/MM/AAAA"
+                    className={`w-full pl-3.5 pr-10 py-2 text-sm border rounded-lg font-mono tabular-nums ${
+                      isHandoverDateValid ? 'border-slate-300' : 'border-red-500 bg-red-50'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const picker = nativeDatePickerRef.current;
+                      if (!picker) return;
+                      if (typeof picker.showPicker === 'function') {
+                        picker.showPicker();
+                      } else {
+                        picker.focus();
+                        picker.click();
+                      }
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 rounded hover:bg-slate-100 cursor-pointer"
+                    title="Choisir une date"
+                    aria-label="Choisir une date"
+                  >
+                    <Calendar className="w-4 h-4" />
+                  </button>
+                  <input
+                    ref={nativeDatePickerRef}
+                    type="date"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    value={handoverDate}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setHandoverDate(e.target.value);
+                        setHandoverDateDisplay(formatDateFR(e.target.value));
+                      }
+                    }}
+                    className="sr-only"
+                  />
+                </div>
               </div>
             </div>
           </section>
