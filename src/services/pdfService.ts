@@ -103,9 +103,15 @@ export async function generateReceiptPDF(params: {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
-  doc.text(`Réf. Opération : ${transaction.operationCode}`, rightMetaX, headerY + 11, {
-    align: 'right',
-  });
+  const isGeneral = transaction.transactionType === 'general';
+  doc.text(
+    isGeneral ? 'Type : Transaction générale' : `Réf. Opération : ${transaction.operationCode}`,
+    rightMetaX,
+    headerY + 11,
+    {
+      align: 'right',
+    }
+  );
   doc.text(`Date de remise : ${formatDateFR(transaction.handoverDate)}`, rightMetaX, headerY + 15.5, {
     align: 'right',
   });
@@ -120,7 +126,9 @@ export async function generateReceiptPDF(params: {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
   doc.setTextColor(15, 23, 42);
-  const fullTitle = `DÉCHARGE DE REMISE – OPÉRATION DE ${transaction.operationTitle.toUpperCase()}`;
+  const fullTitle = isGeneral
+    ? 'DÉCHARGE DE REMISE – TRANSACTION GÉNÉRALE'
+    : `DÉCHARGE DE REMISE – OPÉRATION DE ${transaction.operationTitle.toUpperCase()}`;
   const splitTitle = doc.splitTextToSize(fullTitle, contentWidth - 8);
   doc.text(splitTitle, pageWidth / 2, headerY + (splitTitle.length > 1 ? 5 : 7.5), {
     align: 'center',
@@ -193,7 +201,10 @@ export async function generateReceiptPDF(params: {
     ['N° Décharge :', transaction.receiptNumber],
     ['N° Transaction :', transaction.transactionNumber],
     ['Date de remise :', formatDateFR(transaction.handoverDate)],
-    ['Réf. Opération :', transaction.operationCode],
+    [
+      isGeneral ? 'Type :' : 'Réf. Opération :',
+      isGeneral ? 'Transaction générale' : transaction.operationCode,
+    ],
     ['Remettant :', transaction.delivererName],
   ];
   lineY = curY + 11.5;

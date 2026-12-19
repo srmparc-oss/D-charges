@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   FileCheck2,
+  ClipboardList,
   Pencil,
   Plus,
   Search,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ReceiptModal } from '../components/ReceiptModal';
 import {
+  createGeneralTransactionAtomic,
   createTransactionAtomic,
   getOperationItems,
   upsertBeneficiary,
@@ -45,6 +47,14 @@ interface DraftLine {
   quantity: number;
 }
 
+interface GeneralDraftLine {
+  lineId: string;
+  designation: string;
+  reference: string;
+  quantity: number;
+  observation: string;
+}
+
 export const TransactionsPage: React.FC<TransactionsPageProps> = ({
   uid,
   actorEmail,
@@ -58,12 +68,24 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     [operations]
   );
 
+  // Mode selector: choice screen vs existing operation flow vs general transaction flow
+  const [txMode, setTxMode] = useState<'select' | 'operation' | 'general'>('select');
 
-  // Step 1..4 state
+  // Step 1..4 state (operation mode)
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [selectedOpId, setSelectedOpId] = useState<string>('');
   const [confirmedOp, setConfirmedOp] = useState<Operation | null>(null);
   const [opSearch, setOpSearch] = useState('');
+
+  // General transaction manual lines state
+  const [generalLines, setGeneralLines] = useState<GeneralDraftLine[]>([]);
+  const [genDesignation, setGenDesignation] = useState('');
+  const [genReference, setGenReference] = useState('');
+  const [genQuantity, setGenQuantity] = useState('1');
+  const [genObservation, setGenObservation] = useState('');
+  const [editingGenLineId, setEditingGenLineId] = useState<string | null>(null);
+  const [generalStep, setGeneralStep] = useState<1 | 2 | 3>(1);
+  const genDesigInputRef = useRef<HTMLInputElement | null>(null);
 
   // Step 2: Beneficiary selection
   const [showStep2Modal, setShowStep2Modal] = useState(false);
@@ -204,7 +226,11 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     }
     setConfirmedBen(ben);
     setShowStep2Modal(false);
-    setStep(3);
+    if (txMode === 'general') {
+      setGeneralStep(2);
+    } else {
+      setStep(3);
+    }
   };
 
   const handleQuickAddBeneficiary = async (e: React.FormEvent) => {
@@ -505,30 +531,342 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
     setLocation(settings?.city && settings.city !== 'Casablanca' ? settings.city : 'Taounate');
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+  const resetGeneralFlow = (returnToSelect = false) => {
+    setGeneralStep(1);
+    setSelectedBenId('');
+    setConfirmedBen(null);
+    setGeneralLines([]);
+    setGenDesignation('');
+    setGenReference('');
+    setGenQuantity('1');
+    setGenObservation('');
+    setEditingGenLineId(null);
+    setCompletedTx(null);
+    setShowStep2Modal(!returnToSelect);
+    const today = todayISO();
+    setHandoverDate(today);
+    setHandoverDateDisplay(formatDateFR(today));
+    setLocation(settings?.city && settings.city !== 'Casablanca' ? settings.city : 'Taounate');
+    if (returnToSelect) {
+      setTxMode('select');
+    }
+  };
+
+  const handleStartGeneralMode = () => {
+    setTxMode('general');
+    setGeneralStep(1);
+    setSelectedBenId('');
+    setConfirmedBen(null);
+    setGeneralLines([]);
+    setGenDesignation('');
+    setGenReference('');
+    setGenQuantity('1');
+    setGenObservation('');
+    setEditingGenLineId(null);
+    setCompletedTx(null);
+    setBenSearch('');
+    setFilterMatricule('');
+    setFilterName('');
+    setBenPage(1);
+    const today = todayISO();
+    setHandoverDate(today);
+    setHandoverDateDisplay(formatDateFR(today));
+    setLocation(settings?.city && settings.city !== 'Casablanca' ? settings.city : 'Taounate');
+    setShowStep2Modal(true);
+  };
+
+  const handleAddOrUpdateGeneralLine = () => {
+    const cleanDesig = genDesignation.trim();
+    if (!cleanDesig) {
+      onNotify('warning', 'Désignation requise', 'Veuillez saisir la désignation de l’article.');
+      return;
+    }
+    const qty = Number(genQuantity);
+    if (Number.isNaN(qty) || qty <= 0) {
+      onNotify('error', 'Quantité invalide', 'La quantité doit être strictement supérieure à zéro.');
+      return;
+    }
+
+    if (editingGenLineId) {
+      setGeneralLines((prev) =>
+        prev.map((l) =>
+          l.lineId === editingGenLineId
+            ? {
+                ...l,
+                designation: cleanDesig,
+                reference: genReference.trim(),
+                quantity: qty,
+                observation: genObservation.trim(),
+              }
+            : l
+        )
+      );
+      setEditingGenLineId(null);
+      onNotify('info', 'Article mis à jour', `La ligne « ${cleanDesig} » a été actualisée.`);
+    } else {
+      setGeneralLines((prev) => [
+        ...prev,
+        {
+          lineId: generateId('gln'),
+          designation: cleanDesig,
+          reference: genReference.trim(),
+          quantity: qty,
+          observation: genObservation.trim(),
+        },
+      ]);
+    }
+
+    setGenDesignation('');
+    setGenReference('');
+    setGenQuantity('1');
+    setGenObservation('');
+    setTimeout(() => genDesigInputRef.current?.focus(), 0);
+  };
+
+  const handleEditGeneralLine = (line: GeneralDraftLine) => {
+    setEditingGenLineId(line.lineId);
+    setGenDesignation(line.designation);
+    setGenReference(line.reference);
+    setGenQuantity(String(line.quantity));
+    setGenObservation(line.observation);
+    setTimeout(() => genDesigInputRef.current?.focus(), 0);
+  };
+
+  const handleRemoveGeneralLine = (lineId: string) => {
+    setGeneralLines((prev) => prev.filter((l) => l.lineId !== lineId));
+    if (editingGenLineId === lineId) {
+      setEditingGenLineId(null);
+      setGenDesignation('');
+      setGenReference('');
+      setGenQuantity('1');
+      setGenObservation('');
+    }
+  };
+
+  const totalGeneralQuantity = useMemo(
+    () => generalLines.reduce((sum, l) => sum + (l.quantity > 0 ? l.quantity : 0), 0),
+    [generalLines]
+  );
+
+  const handleSaveGeneralTransaction = async () => {
+    if (submittingTx) return;
+    if (!confirmedBen) {
+      onNotify('error', 'Bénéficiaire requis', 'Veuillez sélectionner un bénéficiaire.');
+      return;
+    }
+    if (generalLines.length === 0) {
+      onNotify('error', 'Articles requis', 'Ajoutez au moins un article à la transaction générale.');
+      return;
+    }
+    const invalidLine = generalLines.find((l) => !l.designation.trim() || Number.isNaN(l.quantity) || l.quantity <= 0);
+    if (invalidLine) {
+      onNotify('error', 'Ligne invalide', 'Chaque article doit avoir une désignation et une quantité > 0.');
+      return;
+    }
+    if (!delivererName.trim()) {
+      onNotify('error', 'Le nom du remettant est obligatoire.');
+      return;
+    }
+    const validIsoDate = parseFrenchDateToISO(handoverDateDisplay);
+    if (!validIsoDate) {
+      onNotify('error', 'Date invalide', 'Veuillez saisir une date valide au format JJ/MM/AAAA.');
+      return;
+    }
+
+    setSubmittingTx(true);
+    try {
+      const res = await createGeneralTransactionAtomic({
+        uid,
+        actorEmail,
+        beneficiary: confirmedBen,
+        delivererName: delivererName.trim(),
+        location: location.trim() || 'Taounate',
+        handoverDate: validIsoDate,
+        lines: generalLines.map((l) => ({
+          designation: l.designation,
+          reference: l.reference,
+          quantity: l.quantity,
+          observation: l.observation,
+        })),
+      });
+
+      setCompletedTx(res);
+      setGeneralStep(3);
+      onNotify(
+        'success',
+        'Transaction générale enregistrée',
+        `Décharge N° ${res.transaction.receiptNumber} générée avec ${res.items.length} article(s).`
+      );
+    } catch (err) {
+      onNotify(
+        'error',
+        'Enregistrement impossible',
+        err instanceof Error ? err.message : 'Erreur lors de la sauvegarde Firestore.'
+      );
+    } finally {
+      setSubmittingTx(false);
+    }
+  };
+
+  if (txMode === 'select') {
+    return (
+      <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
             Transactions
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Enregistrez une remise d’articles en 4 étapes et générez immédiatement la décharge officielle.
+            Choisissez le type de transaction que vous souhaitez enregistrer.
           </p>
         </div>
 
-        {step > 1 && step < 4 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <button
             type="button"
-            onClick={resetTransactionFlow}
-            className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+            onClick={() => {
+              resetTransactionFlow();
+              setTxMode('operation');
+            }}
+            className="text-left bg-white border border-slate-200 rounded-xl p-6 hover:border-[#1D4ED8] hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-5"
           >
-            Recommencer une transaction
+            <div className="space-y-3">
+              <div className="w-11 h-11 rounded-lg bg-[#0F1E36] text-white flex items-center justify-center">
+                <FileCheck2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  1. Choisir une opération
+                </h2>
+                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                  Sélectionnez une opération en cours, choisissez un bénéficiaire et remettez des articles suivis en stock avec mise à jour automatique des quantités.
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D4ED8]">
+              <span>Continuer avec une opération</span>
+              <ArrowRight className="w-4 h-4" />
+            </div>
           </button>
-        )}
+
+          <button
+            type="button"
+            onClick={handleStartGeneralMode}
+            className="text-left bg-white border border-slate-200 rounded-xl p-6 hover:border-[#1D4ED8] hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-3">
+              <div className="w-11 h-11 rounded-lg bg-[#1D4ED8] text-white flex items-center justify-center">
+                <ClipboardList className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  2. Transaction générale
+                </h2>
+                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                  Enregistrez une remise libre sans opération ni import Excel. Sélectionnez le bénéficiaire et saisissez manuellement vos articles (désignation, référence, quantité, observation).
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D4ED8]">
+              <span>Créer une transaction générale</span>
+              <ArrowRight className="w-4 h-4" />
+            </div>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            {txMode === 'general' ? 'Transaction générale' : 'Transactions'}
+          </h1>
+          <p className="text-sm text-slate-600 mt-1">
+            {txMode === 'general'
+              ? 'Sélectionnez le bénéficiaire, saisissez manuellement les articles à remettre et générez la décharge officielle.'
+              : 'Enregistrez une remise d’articles en 4 étapes et générez immédiatement la décharge officielle.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (txMode === 'general') {
+                resetGeneralFlow(true);
+              } else {
+                resetTransactionFlow();
+                setTxMode('select');
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Changer de type</span>
+          </button>
+          {txMode === 'operation' && step > 1 && step < 4 && (
+            <button
+              type="button"
+              onClick={resetTransactionFlow}
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+            >
+              Recommencer une transaction
+            </button>
+          )}
+          {txMode === 'general' && generalStep === 2 && (
+            <button
+              type="button"
+              onClick={() => resetGeneralFlow(false)}
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+            >
+              Recommencer
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Stepper indicator */}
+      {txMode === 'general' ? (
+        <div className="bg-white border border-slate-200 rounded-xl p-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {[
+              { num: 1, label: 'Sélection du bénéficiaire' },
+              { num: 2, label: 'Saisie des articles & vérification' },
+              { num: 3, label: 'Décharge PDF' },
+            ].map((s) => {
+              const active = generalStep === s.num;
+              const done = generalStep > s.num;
+              return (
+                <div
+                  key={s.num}
+                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg border text-xs font-medium ${
+                    active
+                      ? 'border-[#1D4ED8] bg-blue-50/70 text-[#0F1E36]'
+                      : done
+                      ? 'border-emerald-200 bg-emerald-50/60 text-emerald-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-500'
+                  }`}
+                >
+                  <span
+                    className={`w-6 h-6 rounded-md flex items-center justify-center font-mono font-bold shrink-0 ${
+                      active
+                        ? 'bg-[#1D4ED8] text-white'
+                        : done
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-200 text-slate-600'
+                    }`}
+                  >
+                    {done ? <Check className="w-3.5 h-3.5" /> : s.num}
+                  </span>
+                  <span className="truncate">{s.label}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
       <div className="bg-white border border-slate-200 rounded-xl p-4">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
@@ -567,9 +905,10 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           })}
         </div>
       </div>
+      )}
 
       {/* ÉTAPE 1 : SÉLECTION DE L'OPÉRATION */}
-      {step === 1 && (
+      {txMode === 'operation' && step === 1 && (
         <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
             <div>
@@ -671,10 +1010,14 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
 
 
       {/* ÉTAPE 2 (RÉSUMÉ SI MODALE FERMÉE + MODALE DE SÉLECTION) */}
-      {step === 2 && !showStep2Modal && (
+      {((txMode === 'operation' && step === 2) || (txMode === 'general' && generalStep === 1)) && !showStep2Modal && (
         <section className="bg-white border border-slate-200 rounded-xl p-6 text-center space-y-4">
           <p className="text-sm text-slate-700">
-            Opération sélectionnée : <strong>{confirmedOp?.title}</strong>
+            {txMode === 'general' ? (
+              <>Mode sélectionné : <strong>Transaction générale</strong></>
+            ) : (
+              <>Opération sélectionnée : <strong>{confirmedOp?.title}</strong></>
+            )}
           </p>
           <button
             type="button"
@@ -692,10 +1035,14 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Étape 2 : Sélection du bénéficiaire
+                  {txMode === 'general'
+                    ? 'Étape 1 : Sélection du bénéficiaire'
+                    : 'Étape 2 : Sélection du bénéficiaire'}
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  Opération : {confirmedOp?.code} — {confirmedOp?.title}
+                  {txMode === 'general'
+                    ? 'Transaction générale (saisie manuelle des articles)'
+                    : `Opération : ${confirmedOp?.code} — ${confirmedOp?.title}`}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -842,11 +1189,15 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
                 type="button"
                 onClick={() => {
                   setShowStep2Modal(false);
-                  setStep(1);
+                  if (txMode === 'general') {
+                    setTxMode('select');
+                  } else {
+                    setStep(1);
+                  }
                 }}
                 className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 cursor-pointer"
               >
-                Retour à l’étape 1
+                {txMode === 'general' ? 'Retour au choix' : 'Retour à l’étape 1'}
               </button>
               <button
                 type="button"
@@ -862,8 +1213,344 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         </div>
       )}
 
+      {/* MODE TRANSACTION GÉNÉRALE — ÉTAPE 2 : SAISIE MANUELLE DES ARTICLES */}
+      {txMode === 'general' && generalStep === 2 && confirmedBen && (
+        <div className="space-y-6">
+          {/* Context summary */}
+          <div className="bg-white border border-slate-200 rounded-xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="space-y-1">
+              <p className="text-slate-500 font-medium">Type de transaction</p>
+              <p className="text-sm font-bold text-slate-900">
+                <span className="font-mono text-[#1D4ED8] mr-2">GEN</span>
+                Transaction générale (sans opération)
+              </p>
+            </div>
+            <div className="space-y-1 md:border-l md:border-slate-200 md:pl-5 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-slate-500 font-medium">Bénéficiaire</p>
+                <p className="text-sm font-bold text-slate-900">
+                  {confirmedBen.fullName}{' '}
+                  <span className="font-mono text-xs font-normal text-slate-600">
+                    ({confirmedBen.matricule})
+                  </span>
+                </p>
+                <p className="text-slate-600 mt-0.5">
+                  {[confirmedBen.role, confirmedBen.direction, confirmedBen.department]
+                    .filter(Boolean)
+                    .join(' · ') || '—'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setGeneralStep(1);
+                  setShowStep2Modal(true);
+                }}
+                className="text-xs font-medium text-[#1D4ED8] hover:underline shrink-0 cursor-pointer"
+              >
+                Changer
+              </button>
+            </div>
+          </div>
+
+          {/* Delivery metadata */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6">
+            <h2 className="text-base font-bold text-slate-900 mb-4">
+              Informations de remise
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Nom du remettant <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={delivererName}
+                  onChange={(e) => setDelivererName(e.target.value)}
+                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Lieu de remise
+                </label>
+                <input
+                  type="text"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  placeholder="Ex. : Taounate"
+                  className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Date de remise <span className="text-red-600">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={handoverDateDisplay}
+                    onChange={(e) => handleHandoverDateTextChange(e.target.value)}
+                    placeholder="JJ/MM/AAAA"
+                    className={`w-full pl-3.5 pr-10 py-2 text-sm border rounded-lg font-mono tabular-nums ${
+                      isHandoverDateValid ? 'border-slate-300' : 'border-red-500 bg-red-50'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const picker = nativeDatePickerRef.current;
+                      if (!picker) return;
+                      if (typeof picker.showPicker === 'function') {
+                        picker.showPicker();
+                      } else {
+                        picker.focus();
+                        picker.click();
+                      }
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 rounded hover:bg-slate-100 cursor-pointer"
+                    title="Choisir une date"
+                    aria-label="Choisir une date"
+                  >
+                    <Calendar className="w-4 h-4" />
+                  </button>
+                  <input
+                    ref={nativeDatePickerRef}
+                    type="date"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    value={handoverDate}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        setHandoverDate(e.target.value);
+                        setHandoverDateDisplay(formatDateFR(e.target.value));
+                      }
+                    }}
+                    className="sr-only"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Manual article entry & summary table */}
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Étape 2 : Saisie manuelle des articles à remettre
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Renseignez directement chaque article ci-dessous (aucun fichier Excel requis). Vous pouvez ajouter, modifier ou supprimer des lignes avant validation.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end p-4 bg-slate-50 border border-slate-200 rounded-xl">
+              <div className="md:col-span-4">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Désignation de l’article <span className="text-red-600">*</span>
+                </label>
+                <input
+                  ref={genDesigInputRef}
+                  type="text"
+                  value={genDesignation}
+                  onChange={(e) => setGenDesignation(e.target.value)}
+                  placeholder="Ex. : Clé de bureau, Ordinateur..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Référence
+                </label>
+                <input
+                  type="text"
+                  value={genReference}
+                  onChange={(e) => setGenReference(e.target.value)}
+                  placeholder="Ex. : REF-001"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-mono"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Quantité <span className="text-red-600">*</span>
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step="any"
+                  value={genQuantity}
+                  onChange={(e) => setGenQuantity(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-mono tabular-nums"
+                />
+              </div>
+              <div className="md:col-span-4">
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Observation (facultatif)
+                </label>
+                <input
+                  type="text"
+                  value={genObservation}
+                  onChange={(e) => setGenObservation(e.target.value)}
+                  placeholder="Remarque éventuelle..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div className="md:col-span-12 flex flex-wrap justify-end gap-2 pt-1">
+                {editingGenLineId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingGenLineId(null);
+                      setGenDesignation('');
+                      setGenReference('');
+                      setGenQuantity('1');
+                      setGenObservation('');
+                    }}
+                    className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-100 cursor-pointer"
+                  >
+                    Annuler la modification
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleAddOrUpdateGeneralLine}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#1D4ED8] text-white text-xs font-semibold rounded-lg hover:bg-[#1E40AF] cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{editingGenLineId ? 'Mettre à jour la ligne' : 'Ajouter l’article'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Summary table */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <h3 className="font-bold text-slate-800">
+                  Tableau récapitulatif ({generalLines.length} ligne{generalLines.length > 1 ? 's' : ''})
+                </h3>
+                <span className="font-mono font-semibold text-slate-700">
+                  Quantité totale : {formatNumberFR(totalGeneralQuantity)}
+                </span>
+              </div>
+
+              {generalLines.length === 0 ? (
+                <div className="py-10 text-center border border-dashed border-slate-300 rounded-lg bg-slate-50 text-xs text-slate-500">
+                  Aucun article ajouté pour le moment. Utilisez le formulaire ci-dessus pour saisir vos articles.
+                </div>
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-left">
+                        <th className="py-2.5 px-3 text-center w-12 font-semibold">N°</th>
+                        <th className="py-2.5 px-3 font-semibold">Désignation</th>
+                        <th className="py-2.5 px-3 font-semibold">Référence</th>
+                        <th className="py-2.5 px-3 text-right font-semibold">Quantité</th>
+                        <th className="py-2.5 px-3 font-semibold">Observation</th>
+                        <th className="py-2.5 px-3 text-right font-semibold w-44">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {generalLines.map((line, index) => (
+                        <tr
+                          key={line.lineId}
+                          className={`border-b border-slate-100 ${
+                            editingGenLineId === line.lineId ? 'bg-blue-50/60' : 'hover:bg-slate-50/70'
+                          }`}
+                        >
+                          <td className="py-2.5 px-3 text-center font-mono text-slate-500">
+                            {index + 1}
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-slate-900">
+                            {line.designation}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-slate-600">
+                            {line.reference || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-slate-900">
+                            {formatNumberFR(line.quantity)}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600">
+                            {line.observation || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleEditGeneralLine(line)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Modifier</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveGeneralLine(line.lineId)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>Supprimer</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Review summary before submit */}
+            {generalLines.length > 0 && (
+              <div className="p-4 rounded-xl bg-blue-50/60 border border-blue-200 text-xs text-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold text-[#0F1E36]">
+                    Vérification avant soumission
+                  </p>
+                  <p className="text-slate-600 mt-0.5">
+                    Bénéficiaire : <strong>{confirmedBen.fullName}</strong> ({confirmedBen.matricule}) · Remettant : <strong>{delivererName || '—'}</strong> · Lieu : <strong>{location || 'Taounate'}</strong> · Date : <strong className="font-mono">{handoverDateDisplay}</strong>
+                  </p>
+                </div>
+                <span className="font-mono font-bold text-[#0F1E36]">
+                  {generalLines.length} article(s) · Total : {formatNumberFR(totalGeneralQuantity)}
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setGeneralStep(1);
+                  setShowStep2Modal(true);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Retour</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSaveGeneralTransaction}
+                disabled={submittingTx || generalLines.length === 0 || !isHandoverDateValid}
+                className="inline-flex items-center gap-2 px-6 py-2.5 bg-[#0F1E36] text-white text-sm font-semibold rounded-lg hover:bg-[#193054] disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {submittingTx ? 'Enregistrement sécurisé...' : 'ENREGISTRER LA TRANSACTION'}
+                </span>
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {/* ÉTAPE 3 : SÉLECTION DES ARTICLES À REMETTRE */}
-      {step === 3 && confirmedOp && confirmedBen && (
+      {txMode === 'operation' && step === 3 && confirmedOp && confirmedBen && (
         <div className="space-y-6">
           {/* Context summary */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -1318,15 +2005,23 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
       )}
 
       {/* ÉTAPE 4 : FENÊTRE DE DÉCHARGE */}
-      {step === 4 && completedTx && settings && (
-        <ReceiptModal
-          transaction={completedTx.transaction}
-          items={completedTx.items}
-          settings={settings}
-          onClose={resetTransactionFlow}
-          onError={(msg) => onNotify('error', 'Erreur PDF', msg)}
-        />
-      )}
+      {((txMode === 'operation' && step === 4) || (txMode === 'general' && generalStep === 3)) &&
+        completedTx &&
+        settings && (
+          <ReceiptModal
+            transaction={completedTx.transaction}
+            items={completedTx.items}
+            settings={settings}
+            onClose={() => {
+              if (txMode === 'general') {
+                resetGeneralFlow(true);
+              } else {
+                resetTransactionFlow();
+              }
+            }}
+            onError={(msg) => onNotify('error', 'Erreur PDF', msg)}
+          />
+        )}
 
       {/* Quick Exceptional Beneficiary Creation Modal */}
       {showQuickBenModal && (

@@ -191,7 +191,7 @@ service cloud.firestore {
           'cancellationReason', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerUid', 'transactionNumber', 'receiptNumber', 'operationId',
+          'ownerUid', 'transactionNumber', 'receiptNumber', 'transactionType', 'operationId',
           'operationCode', 'operationTitle', 'beneficiaryId', 'beneficiaryName',
           'beneficiaryMatricule', 'beneficiaryRole', 'beneficiaryDirection',
           'beneficiaryDepartment', 'delivererName', 'location', 'handoverDate',
@@ -203,6 +203,7 @@ service cloud.firestore {
         && isValidId(data.transactionNumber)
         && data.transactionNumber.size() >= 2 && data.transactionNumber.size() <= 60
         && isStringBounded(data.receiptNumber, 2, 60)
+        && (!('transactionType' in data) || data.transactionType in ['operation', 'general'])
         && isValidId(data.operationId)
         && isStringBounded(data.operationCode, 1, 60)
         && isStringBounded(data.operationTitle, 1, 200)
@@ -423,7 +424,17 @@ service cloud.firestore {
         && incoming().totalQuantity > 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && get(/databases/$(database)/documents/operations/$(incoming().operationId)).data.ownerUid == request.auth.uid
+        && (
+          (
+            (!('transactionType' in incoming()) || incoming().transactionType == 'operation')
+            && get(/databases/$(database)/documents/operations/$(incoming().operationId)).data.ownerUid == request.auth.uid
+          )
+          || (
+            'transactionType' in incoming()
+            && incoming().transactionType == 'general'
+            && incoming().operationId == 'GENERAL'
+          )
+        )
         && get(/databases/$(database)/documents/beneficiaries/$(incoming().beneficiaryId)).data.ownerUid == request.auth.uid;
       allow update: if isOwnerAccount() && isValidId(transactionId)
         && existing().status != 'cancelled'
@@ -432,6 +443,8 @@ service cloud.firestore {
         && incoming().transactionNumber == existing().transactionNumber
         && incoming().receiptNumber == existing().receiptNumber
         && incoming().operationId == existing().operationId
+        && (('transactionType' in incoming()) == ('transactionType' in existing())
+          && (!('transactionType' in incoming()) || incoming().transactionType == existing().transactionType))
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
@@ -471,7 +484,13 @@ service cloud.firestore {
           && incoming().operationItemId == existing().operationItemId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt'])
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt'])
+            || (
+              get(/databases/$(database)/documents/transactions/$(transactionId)).data.get('transactionType', 'operation') == 'general'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['designation', 'reference', 'observation', 'quantity', 'updatedAt'])
+            )
+          )
           && get(/databases/$(database)/documents/transactions/$(transactionId)).data.ownerUid == request.auth.uid
           && get(/databases/$(database)/documents/transactions/$(transactionId)).data.status != 'cancelled';
         allow delete: if isOwnerAccount() && isValidId(transactionId) && isValidId(txItemId)

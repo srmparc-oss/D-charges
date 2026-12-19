@@ -116,6 +116,7 @@ export interface Transaction {
   ownerUid: string;
   transactionNumber: string;
   receiptNumber: string;
+  transactionType?: 'operation' | 'general';
   operationId: string;
   operationCode: string;
   operationTitle: string;

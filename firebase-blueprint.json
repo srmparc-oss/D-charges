@@ -400,6 +400,10 @@
           "minLength": 2,
           "maxLength": 60
         },
+        "transactionType": {
+          "type": "string",
+          "enum": ["operation", "general"]
+        },
         "operationId": {
           "type": "string",
           "minLength": 1,

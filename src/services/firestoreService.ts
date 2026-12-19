@@ -603,6 +603,362 @@ export async function createTransactionAtomic(params: {
   }
 }
 
+export const STANDARD_GENERAL_FIELDS: OperationField[] = [
+  { id: 'designation', name: 'Désignation', type: 'text', required: true, order: 0, role: 'designation' },
+  { id: 'reference', name: 'Référence', type: 'text', required: false, order: 1, role: 'reference' },
+  { id: 'quantity', name: 'Quantité', type: 'number', required: true, order: 2, role: 'quantity' },
+  { id: 'observation', name: 'Observation', type: 'text', required: false, order: 3, role: 'observation' },
+];
+
+export interface GeneralTransactionLineInput {
+  id?: string;
+  operationItemId?: string;
+  designation: string;
+  reference: string;
+  quantity: number;
+  observation: string;
+}
+
+export async function createGeneralTransactionAtomic(params: {
+  uid: string;
+  actorEmail: string;
+  beneficiary: Beneficiary;
+  delivererName: string;
+  location: string;
+  handoverDate: string;
+  lines: GeneralTransactionLineInput[];
+}): Promise<{ transaction: Transaction; items: TransactionItem[] }> {
+  const { uid, actorEmail, beneficiary, delivererName, location, handoverDate, lines } = params;
+
+  if (!lines.length) {
+    throw new Error('Veuillez ajouter au moins un article à remettre.');
+  }
+
+  const normalizedLines = lines.map((l) => {
+    const designation = clampStr(l.designation, 300);
+    if (!designation) {
+      throw new Error('La désignation de chaque article est obligatoire.');
+    }
+    const qty = roundQty(Number(l.quantity));
+    if (Number.isNaN(qty) || qty <= 0) {
+      throw new Error(`Quantité invalide pour « ${designation} ».`);
+    }
+    return {
+      designation,
+      reference: clampStr(l.reference || '', 150),
+      observation: clampStr(l.observation || '', 1000),
+      quantity: qty,
+    };
+  });
+
+  const txId = generateId('tx');
+  const year = new Date().getFullYear();
+
+  try {
+    const result = await runTransaction(db, async (tx) => {
+      const settingsRef = doc(db, 'settings', 'general');
+      const settingsSnap = await tx.get(settingsRef);
+
+      const settingsData = settingsSnap.exists() ? (settingsSnap.data() as AppSettings) : null;
+      const txSeq = settingsData?.nextTransactionSeq || 1;
+      const receiptSeq = settingsData?.nextReceiptSeq || 1;
+      const receiptPattern = settingsData?.receiptNumberFormat || 'DEC-{ANNEE}-{NUM}';
+
+      const transactionNumber = `TR-${year}-${String(txSeq).padStart(4, '0')}`;
+      const receiptNumber = formatReceiptNumber(receiptPattern, receiptSeq, 'GEN');
+      const batchQty = roundQty(normalizedLines.reduce((sum, l) => sum + l.quantity, 0));
+
+      if (settingsSnap.exists()) {
+        tx.update(settingsRef, {
+          nextTransactionSeq: txSeq + 1,
+          nextReceiptSeq: receiptSeq + 1,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const txDocPayload = {
+        ownerUid: uid,
+        transactionNumber,
+        receiptNumber,
+        transactionType: 'general' as const,
+        operationId: 'GENERAL',
+        operationCode: 'GEN',
+        operationTitle: 'Transaction générale',
+        beneficiaryId: beneficiary.id,
+        beneficiaryName: clampStr(beneficiary.fullName, 150),
+        beneficiaryMatricule: clampStr(beneficiary.matricule, 60),
+        beneficiaryRole: clampStr(beneficiary.role, 120),
+        beneficiaryDirection: clampStr(beneficiary.direction, 120),
+        beneficiaryDepartment: clampStr(beneficiary.department, 120),
+        delivererName: clampStr(delivererName || 'Gestionnaire', 150),
+        location: clampStr(location || '', 150),
+        handoverDate: clampStr(handoverDate || todayISO(), 10),
+        status: 'validated' as const,
+        totalItemsCount: normalizedLines.length,
+        totalQuantity: batchQty,
+        customFieldsSnapshot: stripUndefinedDeep(STANDARD_GENERAL_FIELDS),
+        cancellationReason: '',
+        cancelledAt: null,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      tx.set(doc(db, 'transactions', txId), txDocPayload);
+
+      const createdItems: TransactionItem[] = [];
+      normalizedLines.forEach((line) => {
+        const txItemId = generateId('txi');
+        const txItemPayload = {
+          ownerUid: uid,
+          transactionId: txId,
+          operationId: 'GENERAL',
+          operationItemId: generateId('genitem'),
+          designation: line.designation,
+          reference: line.reference,
+          observation: line.observation,
+          values: {},
+          quantity: line.quantity,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        tx.set(doc(db, 'transactions', txId, 'items', txItemId), txItemPayload);
+        createdItems.push({
+          id: txItemId,
+          ...txItemPayload,
+          createdAt: null,
+          updatedAt: null,
+        });
+      });
+
+      tx.set(doc(db, 'auditLogs', generateId('log')), {
+        ownerUid: uid,
+        entityType: 'transaction',
+        entityId: txId,
+        action: 'CREATE_GENERAL_TRANSACTION',
+        summary: `Transaction générale ${transactionNumber} (${receiptNumber}) à ${beneficiary.fullName} — ${batchQty} article(s)`,
+        justification: '',
+        actorEmail: clampStr(actorEmail, 150),
+        details: {
+          transactionNumber,
+          receiptNumber,
+          transactionType: 'general',
+          beneficiaryMatricule: beneficiary.matricule,
+          totalQuantity: batchQty,
+        },
+        createdAt: serverTimestamp(),
+      });
+
+      return {
+        transaction: {
+          id: txId,
+          ...txDocPayload,
+          createdAt: null,
+          updatedAt: null,
+        } as Transaction,
+        items: createdItems,
+      };
+    });
+
+    return result;
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Missing or insufficient permissions')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, `transactions/${txId}`);
+  }
+}
+
+export async function updateGeneralTransactionAtomic(params: {
+  uid: string;
+  actorEmail: string;
+  transaction: Transaction;
+  delivererName: string;
+  location: string;
+  handoverDate: string;
+  justification: string;
+  nextLines: GeneralTransactionLineInput[];
+  existingItems: TransactionItem[];
+}): Promise<void> {
+  const {
+    uid,
+    actorEmail,
+    transaction,
+    delivererName,
+    location,
+    handoverDate,
+    justification,
+    nextLines,
+    existingItems,
+  } = params;
+
+  const cleanLines = nextLines.map((l) => {
+    const designation = clampStr(l.designation, 300);
+    if (!designation) {
+      throw new Error('La désignation de chaque article est obligatoire.');
+    }
+    const qty = roundQty(Number(l.quantity));
+    if (Number.isNaN(qty) || qty <= 0) {
+      throw new Error(`Quantité invalide pour « ${designation} ».`);
+    }
+    return {
+      id: l.id,
+      designation,
+      reference: clampStr(l.reference || '', 150),
+      observation: clampStr(l.observation || '', 1000),
+      quantity: qty,
+    };
+  });
+
+  if (cleanLines.length === 0) {
+    throw new Error('Une transaction générale doit contenir au moins un article.');
+  }
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const txRef = doc(db, 'transactions', transaction.id);
+      const txSnap = await tx.get(txRef);
+      if (!txSnap.exists()) {
+        throw new Error('Transaction introuvable.');
+      }
+      const liveTx = txSnap.data() as Omit<Transaction, 'id'>;
+      if (liveTx.status === 'cancelled') {
+        throw new Error('Impossible de modifier une transaction annulée.');
+      }
+      if (liveTx.transactionType !== 'general') {
+        throw new Error('Cette action est réservée aux transactions générales.');
+      }
+
+      const existingById = new Map<string, TransactionItem>();
+      existingItems.forEach((item) => existingById.set(item.id, item));
+
+      const keptIds = new Set<string>();
+      cleanLines.forEach((line) => {
+        if (line.id && existingById.has(line.id)) {
+          keptIds.add(line.id);
+          tx.update(doc(db, 'transactions', transaction.id, 'items', line.id), {
+            designation: line.designation,
+            reference: line.reference,
+            observation: line.observation,
+            quantity: line.quantity,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          const newId = generateId('txi');
+          tx.set(doc(db, 'transactions', transaction.id, 'items', newId), {
+            ownerUid: uid,
+            transactionId: transaction.id,
+            operationId: 'GENERAL',
+            operationItemId: generateId('genitem'),
+            designation: line.designation,
+            reference: line.reference,
+            observation: line.observation,
+            values: {},
+            quantity: line.quantity,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+
+      existingItems.forEach((oldItem) => {
+        if (!keptIds.has(oldItem.id)) {
+          tx.delete(doc(db, 'transactions', transaction.id, 'items', oldItem.id));
+        }
+      });
+
+      const nextTotalQty = roundQty(cleanLines.reduce((sum, l) => sum + l.quantity, 0));
+
+      tx.update(txRef, {
+        status: 'modified',
+        totalItemsCount: cleanLines.length,
+        totalQuantity: nextTotalQty,
+        delivererName: clampStr(delivererName || 'Gestionnaire', 150),
+        location: clampStr(location || '', 150),
+        handoverDate: clampStr(handoverDate || transaction.handoverDate, 10),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(doc(db, 'auditLogs', generateId('log')), {
+        ownerUid: uid,
+        entityType: 'transaction',
+        entityId: transaction.id,
+        action: 'UPDATE_GENERAL_TRANSACTION',
+        summary: `Modification de la transaction générale ${transaction.transactionNumber} (${cleanLines.length} ligne(s), ${nextTotalQty} unité(s))`,
+        justification: clampStr(justification, 1000),
+        actorEmail: clampStr(actorEmail, 150),
+        details: {
+          transactionNumber: transaction.transactionNumber,
+          transactionType: 'general',
+          totalQuantity: nextTotalQty,
+          totalItemsCount: cleanLines.length,
+        },
+        createdAt: serverTimestamp(),
+      });
+    });
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Missing or insufficient permissions')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.UPDATE, `transactions/${transaction.id}`);
+  }
+}
+
+export async function cancelGeneralTransactionAtomic(params: {
+  uid: string;
+  actorEmail: string;
+  transaction: Transaction;
+  reason: string;
+}): Promise<void> {
+  const { uid, actorEmail, transaction, reason } = params;
+  const cleanReason = clampStr(reason, 500);
+  if (cleanReason.length < 3) {
+    throw new Error('Veuillez indiquer un motif d’annulation (au moins 3 caractères).');
+  }
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const txRef = doc(db, 'transactions', transaction.id);
+      const txSnap = await tx.get(txRef);
+      if (!txSnap.exists()) {
+        throw new Error('Transaction introuvable.');
+      }
+      const liveTx = txSnap.data() as Omit<Transaction, 'id'>;
+      if (liveTx.status === 'cancelled') {
+        throw new Error('Cette transaction est déjà annulée.');
+      }
+      if (liveTx.transactionType !== 'general') {
+        throw new Error('Cette action est réservée aux transactions générales.');
+      }
+
+      tx.update(txRef, {
+        status: 'cancelled',
+        cancellationReason: cleanReason,
+        cancelledAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(doc(db, 'auditLogs', generateId('log')), {
+        ownerUid: uid,
+        entityType: 'transaction',
+        entityId: transaction.id,
+        action: 'CANCEL_GENERAL_TRANSACTION',
+        summary: `Annulation de la transaction générale ${transaction.transactionNumber}`,
+        justification: cleanReason,
+        actorEmail: clampStr(actorEmail, 150),
+        details: {
+          transactionNumber: transaction.transactionNumber,
+          transactionType: 'general',
+        },
+        createdAt: serverTimestamp(),
+      });
+    });
+  } catch (err) {
+    if (err instanceof Error && !err.message.includes('Missing or insufficient permissions')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.UPDATE, `transactions/${transaction.id}`);
+  }
+}
+
 export async function updateTransactionAtomic(params: {
   uid: string;
   actorEmail: string;
@@ -934,15 +1290,17 @@ export async function deleteTransactionAtomic(params: {
 
     await runTransaction(db, async (tx) => {
       const txRef = doc(db, 'transactions', transaction.id);
-      const opRef = doc(db, 'operations', transaction.operationId);
+      const isGeneral =
+        transaction.transactionType === 'general' || transaction.operationId === 'GENERAL';
+      const opRef = isGeneral ? null : doc(db, 'operations', transaction.operationId);
 
       const txSnap = await tx.get(txRef);
-      const opSnap = await tx.get(opRef);
+      const opSnap = opRef ? await tx.get(opRef) : null;
       if (!txSnap.exists()) {
         throw new Error('Transaction introuvable.');
       }
       const liveTx = txSnap.data() as Omit<Transaction, 'id'>;
-      const liveOp = opSnap.exists() ? (opSnap.data() as Omit<Operation, 'id'>) : null;
+      const liveOp = opSnap && opSnap.exists() ? (opSnap.data() as Omit<Operation, 'id'>) : null;
 
       let restoredQty = 0;
       const itemUpdates: Array<{
@@ -951,7 +1309,7 @@ export async function deleteTransactionAtomic(params: {
         remainingQty: number;
       }> = [];
 
-      if (liveOp && liveTx.status !== 'cancelled') {
+      if (liveOp && liveTx.transactionType !== 'general' && liveTx.status !== 'cancelled') {
         const opItemSnaps = await Promise.all(
           txItems.map((item) =>
             tx.get(doc(db, 'operations', transaction.operationId, 'items', item.operationItemId))
@@ -981,7 +1339,7 @@ export async function deleteTransactionAtomic(params: {
         });
       });
 
-      if (liveOp) {
+      if (liveOp && opRef) {
         const nextTxCount = Math.max(0, liveOp.transactionCount - 1);
         if (liveTx.status !== 'cancelled' && restoredQty > 0) {
           const nextOpDistributed = Math.max(0, roundQty(liveOp.totalDistributedQty - restoredQty));

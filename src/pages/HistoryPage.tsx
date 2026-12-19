@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Ban,
+  ClipboardList,
   Download,
   Eye,
+  FileCheck2,
   FileSpreadsheet,
   Pencil,
   Printer,
@@ -11,6 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { GeneralHistoryView } from '../components/GeneralHistoryView';
 import { ReceiptModal } from '../components/ReceiptModal';
 import { exportTransactionsToExcel } from '../services/excelService';
 import {
@@ -51,9 +55,16 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   settings,
   onNotify,
 }) => {
+  const [historyMode, setHistoryMode] = useState<'select' | 'operation' | 'general'>('select');
+
   const activeOps = useMemo(
     () => operations.filter((op) => op.status === 'active'),
     [operations]
+  );
+
+  const generalTxCount = useMemo(
+    () => transactions.filter((t) => t.transactionType === 'general').length,
+    [transactions]
   );
 
   const [opSearch, setOpSearch] = useState('');
@@ -134,6 +145,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     if (!selectedOp) return [];
     const q = txSearch.trim().toLowerCase();
     return transactions.filter((t) => {
+      if (t.transactionType === 'general') return false;
       if (t.operationId !== selectedOp.id) return false;
       if (!q) return true;
       return (
@@ -160,7 +172,11 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
 
   const opLogs = useMemo(() => {
     if (!selectedOp) return [];
-    const txIds = new Set(transactions.filter((t) => t.operationId === selectedOp.id).map((t) => t.id));
+    const txIds = new Set(
+      transactions
+        .filter((t) => t.transactionType !== 'general' && t.operationId === selectedOp.id)
+        .map((t) => t.id)
+    );
     return auditLogs.filter(
       (log) =>
         log.entityId === selectedOp.id ||
@@ -321,7 +337,9 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   const handleExportExcel = async () => {
     if (!selectedOp) return;
     try {
-      const allTx = transactions.filter((t) => t.operationId === selectedOp.id);
+      const allTx = transactions.filter(
+        (t) => t.transactionType !== 'general' && t.operationId === selectedOp.id
+      );
       const itemsByTx: Record<string, TransactionItem[]> = {};
       await Promise.all(
         allTx.map(async (t) => {
@@ -334,6 +352,88 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
       onNotify('error', 'Erreur export', err instanceof Error ? err.message : 'Échec de l’exportation.');
     }
   };
+
+  if (historyMode === 'select') {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+            Historique
+          </h1>
+          <p className="text-sm text-slate-600 mt-1">
+            Choisissez la catégorie d’historique que vous souhaitez consulter.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedOpId(null);
+              setHistoryMode('operation');
+            }}
+            className="text-left bg-white border border-slate-200 rounded-xl p-6 hover:border-[#1D4ED8] hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-3">
+              <div className="w-11 h-11 rounded-lg bg-[#0F1E36] text-white flex items-center justify-center">
+                <FileCheck2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  1. Choisir une opération
+                </h2>
+                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                  Consultez l’avancement des opérations en cours, leurs stocks et l’historique complet des transactions associées ({activeOps.length} opération{activeOps.length > 1 ? 's' : ''}).
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D4ED8]">
+              <span>Ouvrir l’historique des opérations</span>
+              <ArrowRight className="w-4 h-4" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setHistoryMode('general')}
+            className="text-left bg-white border border-slate-200 rounded-xl p-6 hover:border-[#1D4ED8] hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-5"
+          >
+            <div className="space-y-3">
+              <div className="w-11 h-11 rounded-lg bg-[#1D4ED8] text-white flex items-center justify-center">
+                <ClipboardList className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  2. Transaction générale
+                </h2>
+                <p className="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                  Accédez à l’historique indépendant des transactions générales enregistrées manuellement sans opération ({generalTxCount} transaction{generalTxCount > 1 ? 's' : ''}).
+                </p>
+              </div>
+            </div>
+            <div className="inline-flex items-center gap-2 text-sm font-semibold text-[#1D4ED8]">
+              <span>Ouvrir l’historique général</span>
+              <ArrowRight className="w-4 h-4" />
+            </div>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (historyMode === 'general') {
+    return (
+      <GeneralHistoryView
+        uid={uid}
+        actorEmail={actorEmail}
+        transactions={transactions}
+        auditLogs={auditLogs}
+        settings={settings}
+        onBack={() => setHistoryMode('select')}
+        onNotify={onNotify}
+      />
+    );
+  }
 
   if (selectedOp) {
     const pct =
@@ -983,9 +1083,17 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="space-y-1">
+          <button
+            type="button"
+            onClick={() => setHistoryMode('select')}
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-[#0F1E36] cursor-pointer mb-1"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Retour au choix d’historique</span>
+          </button>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Historique
+            Historique — Opérations
           </h1>
           <p className="text-sm text-slate-600 mt-1">
             Suivez l’avancement des opérations en cours, leurs stocks et l’ensemble des transactions associées.

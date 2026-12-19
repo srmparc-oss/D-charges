@@ -148,7 +148,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                   N° Décharge : {transaction.receiptNumber}
                 </p>
                 <p className="text-slate-600 mt-1 font-mono">
-                  Réf. Opération : {transaction.operationCode}
+                  {transaction.transactionType === 'general'
+                    ? 'Type : Transaction générale'
+                    : `Réf. Opération : ${transaction.operationCode}`}
                 </p>
                 <p className="text-slate-600 mt-1">
                   Date : {formatDateFR(transaction.handoverDate)}
@@ -159,7 +161,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
             {/* Title */}
             <div className="my-5 py-3 px-4 bg-slate-100 border border-slate-300 text-center">
               <h4 className="text-sm font-bold tracking-wide text-[#0F1E36]">
-                DÉCHARGE DE REMISE – OPÉRATION DE {transaction.operationTitle.toUpperCase()}
+                {transaction.transactionType === 'general'
+                  ? 'DÉCHARGE DE REMISE – TRANSACTION GÉNÉRALE'
+                  : `DÉCHARGE DE REMISE – OPÉRATION DE ${transaction.operationTitle.toUpperCase()}`}
               </h4>
             </div>
 
@@ -217,8 +221,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                     <span className="font-mono text-right">{formatDateFR(transaction.handoverDate)}</span>
                   </div>
                   <div className="flex justify-between gap-2">
-                    <span className="font-semibold text-slate-600">Réf. Opération :</span>
-                    <span className="font-mono text-right">{transaction.operationCode}</span>
+                    <span className="font-semibold text-slate-600">
+                      {transaction.transactionType === 'general' ? 'Type :' : 'Réf. Opération :'}
+                    </span>
+                    <span className="font-mono text-right">
+                      {transaction.transactionType === 'general'
+                        ? 'Transaction générale'
+                        : transaction.operationCode}
+                    </span>
                   </div>
                   <div className="flex justify-between gap-2">
                     <span className="font-semibold text-slate-600">Remettant :</span>
